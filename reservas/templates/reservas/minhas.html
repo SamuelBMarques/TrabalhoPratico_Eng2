@@ -1,0 +1,52 @@
+{% load static %}
+<!doctype html>
+<html lang="pt-br">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Minhas reservas | Reserva de Quadras</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap">
+    <link rel="stylesheet" href="{% static 'quadras/cadastro.css' %}">
+    <link rel="stylesheet" href="{% static 'quadras/lista.css' %}">
+    <link rel="stylesheet" href="{% static 'reservas/minhas.css' %}">
+</head>
+<body>
+    <header class="topo" style="--foto: url('{% static 'quadras/img/quadra-futsal.webp' %}')">
+        <div class="topo-conteudo">
+            <a class="voltar" href="{% url 'quadras:lista' %}">← Todas as quadras</a>
+            <h1>Minhas reservas</h1>
+            <p class="topo-texto">Acompanhe seus agendamentos e a situação de cada um.</p>
+        </div>
+    </header>
+
+    <main class="catalogo">
+        <form class="sessao" method="post" action="{% url 'usuarios:logout' %}">
+            {% csrf_token %}
+            <span>Olá, {{ user.get_short_name }}</span>
+            <button type="submit" class="link-sair">Sair</button>
+        </form>
+
+        {% if reservas %}
+            <ul class="lista-reservas">
+                {% for reserva in reservas %}
+                    <li class="reserva{% if reserva.status != 'confirmada' %} reserva-cancelada{% endif %}">
+                        <div class="reserva-dados">
+                            <h2>{{ reserva.quadra.nome }}</h2>
+                            <p>{{ reserva.data|date:"d/m/Y" }} · {{ reserva.hora_inicio|time:"H:i" }} às {{ reserva.hora_fim|time:"H:i" }}</p>
+                        </div>
+                        <span class="etiqueta {% if reserva.status == 'confirmada' %}etiqueta-ativa{% else %}etiqueta-inativa{% endif %}">{{ reserva.get_status_display }}</span>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <div class="vazio">
+                <h2>Você ainda não tem reservas</h2>
+                <p>Escolha uma quadra, consulte os horários livres e faça sua primeira reserva.</p>
+                <a class="botao-secundario" href="{% url 'quadras:lista' %}">Ver quadras</a>
+            </div>
+        {% endif %}
+    </main>
+</body>
+</html>

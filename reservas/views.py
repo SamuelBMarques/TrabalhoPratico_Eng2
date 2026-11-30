@@ -9,7 +9,7 @@ from django.utils import timezone
 from quadras.models import Quadra
 
 from .forms import ConsultaHorariosForm, ReservaForm
-from .services import criar_reserva, listar_horarios_disponiveis
+from .services import criar_reserva, listar_horarios_disponiveis, listar_reservas_do_usuario
 
 
 def horarios(request, quadra_id):
@@ -49,3 +49,9 @@ def reservar(request, quadra_id):
     else:
         messages.success(request, f"Reserva confirmada: {quadra.nome}, {reserva.data:%d/%m/%Y}, das {reserva.hora_inicio:%H:%M} às {reserva.hora_fim:%H:%M}.")
     return redirect(f"{url_horarios}?data={data.isoformat()}")
+
+
+@login_required
+def minhas(request):
+    """lista as reservas do usuario logado, sem acesso as de outras contas."""
+    return render(request, "reservas/minhas.html", {"reservas": listar_reservas_do_usuario(request.user)})
