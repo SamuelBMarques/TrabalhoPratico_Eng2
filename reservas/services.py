@@ -4,6 +4,7 @@ from typing import NamedTuple
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
+from django.db.models import QuerySet
 from django.utils import timezone
 
 from quadras.models import HorarioFuncionamento, Quadra
@@ -95,3 +96,9 @@ def criar_reserva(usuario, quadra: Quadra, data: datetime.date, inicio: datetime
     except IntegrityError:
         # outra pessoa reservou o mesmo horario entre a verificacao e o registro
         raise erro from None
+
+
+def listar_reservas_do_usuario(usuario) -> QuerySet[Reserva]:
+    """retorna as reservas da propria conta, da mais recente para a mais antiga, com o status atual."""
+    # a quadra ja vem junto para a tela nao fazer uma consulta por reserva
+    return Reserva.objects.filter(usuario=usuario).select_related("quadra").order_by("-data", "-hora_inicio")

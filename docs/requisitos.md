@@ -24,9 +24,9 @@ O Sistema de Reserva de Quadras centraliza a consulta de quadras esportivas e o 
 **Como** usuário, **eu quero** criar uma conta informando meus dados **para** poder fazer e acompanhar reservas de quadras.
 
 **Critérios de aceitação:**
-- [ ] O cadastro solicita, no mínimo, nome, e-mail e senha.
-- [ ] Os campos obrigatórios e o formato do e-mail são validados.
-- [ ] Não é possível cadastrar mais de uma conta com o mesmo e-mail.
+- O cadastro solicita, no mínimo, nome, e-mail e senha.
+- Os campos obrigatórios e o formato do e-mail são validados.
+- Não é possível cadastrar mais de uma conta com o mesmo e-mail.
 - [ ] A senha não é armazenada em texto puro.
 - [ ] Em caso de dados inválidos, o sistema informa o problema sem concluir o cadastro.
 
@@ -112,34 +112,34 @@ O Sistema de Reserva de Quadras centraliza a consulta de quadras esportivas e o 
 **Como** administrador, **eu quero** cadastrar, editar e desativar quadras **para** manter atualizadas as quadras oferecidas para reserva.
 
 **Critérios de aceitação:**
-- [ ] Somente administradores podem realizar operações de gerenciamento de quadras.
-- [ ] O cadastro exige os dados necessários para identificar a quadra.
-- [ ] O administrador pode editar os dados de uma quadra cadastrada.
-- [ ] A remoção ou desativação considera a existência de reservas relacionadas.
-- [ ] Quando a exclusão física puder comprometer o histórico ou a integridade dos dados, a quadra é desativada em vez de excluída.
-- [ ] Quadras desativadas não aceitam novas reservas.
+-  Somente administradores podem realizar operações de gerenciamento de quadras.
+-  O cadastro exige os dados necessários para identificar a quadra.
+-  O administrador pode editar os dados de uma quadra cadastrada.
+-  A remoção ou desativação considera a existência de reservas relacionadas.
+-  Quando a exclusão física puder comprometer o histórico ou a integridade dos dados, a quadra é desativada em vez de excluída.
+-  Quadras desativadas não aceitam novas reservas.
 
 ### H11 — Gerenciar horários de funcionamento (Essencial)
 **Como** administrador, **eu quero** definir e manter os horários de funcionamento de cada quadra **para** que a disponibilidade seja calculada corretamente.
 
 **Critérios de aceitação:**
-- [ ] Cada horário está associado a uma quadra e contém, no mínimo, dia da semana, horário de início e horário de fim.
-- [ ] Os dados são validados e o horário de início é anterior ao horário de fim.
-- [ ] O sistema impede horários duplicados ou conflitantes para a mesma quadra.
-- [ ] O administrador pode cadastrar, editar e desativar horários.
-- [ ] Alterações nos horários de funcionamento não tornam válidas novas reservas fora dos períodos permitidos.
-- [ ] Alterações que afetem reservas já existentes são tratadas de forma controlada, conforme a decisão registrada na seção 8.
+- Cada horário está associado a uma quadra e contém, no mínimo, dia da semana, horário de início e horário de fim.
+- Os dados são validados e o horário de início é anterior ao horário de fim.
+- O sistema impede horários duplicados ou conflitantes para a mesma quadra.
+- O administrador pode cadastrar, editar e desativar horários.
+- Alterações nos horários de funcionamento não tornam válidas novas reservas fora dos períodos permitidos.
+- Alterações que afetem reservas já existentes são tratadas de forma controlada, conforme a decisão registrada na seção 8.
 
 ### H12 — Gerenciar reservas (Importante)
 **Como** administrador, **eu quero** consultar e gerenciar as reservas cadastradas **para** acompanhar e controlar a ocupação das quadras.
 
 **Critérios de aceitação:**
-- [ ] O administrador consulta reservas de diferentes usuários.
-- [ ] A listagem apresenta usuário, quadra, data, horário e status.
-- [ ] A listagem permite filtros por data, quadra e status.
-- [ ] O administrador pode alterar o status de uma reserva conforme as regras do sistema.
-- [ ] As operações verificam as permissões administrativas.
-- [ ] As alterações preservam a consistência dos dados e a disponibilidade das quadras.
+- O administrador consulta reservas de diferentes usuários.
+- A listagem apresenta usuário, quadra, data, horário e status.
+- A listagem permite filtros por data, quadra e status.
+- O administrador pode alterar o status de uma reserva conforme as regras do sistema.
+- As operações verificam as permissões administrativas.
+- As alterações preservam a consistência dos dados e a disponibilidade das quadras.
 
 ### H13 — Bloquear horário (Importante)
 **Como** administrador, **eu quero** bloquear períodos de uma quadra **para** impedir novas reservas durante manutenção ou eventos.
