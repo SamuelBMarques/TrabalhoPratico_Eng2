@@ -11,7 +11,7 @@ from django.utils import timezone
 from quadras.services import cadastrar_quadra, desativar_quadra
 
 from .models import Bloqueio, Reserva
-from .services import Horario, criar_reserva, horario_esta_disponivel, listar_horarios_disponiveis
+from .services import Horario, criar_reserva, horario_esta_disponivel, listar_horarios_disponiveis, listar_reservas_do_usuario
 
 TODOS_OS_DIAS = ["seg", "ter", "qua", "qui", "sex", "sab", "dom"]
 SEGUNDA = datetime.date(2030, 1, 7)
@@ -368,3 +368,123 @@ class TelaReservaTests(TestCase):
         resposta = self.client.post(reverse("reservas:reservar", args=[999]), self.dados)
 
         self.assertEqual(resposta.status_code, 404)
+
+
+class ListarReservasDoUsuarioTests(TestCase):
+    """H08: consulta das reservas da conta autenticada."""
+
+    def setUp(self):
+        self.usuario = get_user_model().objects.create_user("aluno@teste.com", "Aluno", "senha-forte-123")
+        self.outro = get_user_model().objects.create_user("outro@teste.com", "Outro", "senha-forte-123")
+        self.quadra = criar_quadra()
+
+    def test_retorna_somente_as_reservas_da_propria_conta(self):
+        propria = criar_reserva(self.usuario, self.quadra, SEGUNDA, hora("08:00"))
+        criar_reserva(self.outro, self.quadra, SEGUNDA, hora("09:00"))
+
+        self.assertEqual(list(listar_reservas_do_usuario(self.usuario)), [propria])
+
+    def test_ordena_da_mais_recente_para_a_mais_antiga(self):
+        manha = criar_reserva(self.usuario, self.quadra, SEGUNDA, hora("08:00"))
+        tarde = criar_reserva(self.usuario, self.quadra, SEGUNDA, hora("10:00"))
+        terca = criar_reserva(self.usuario, self.quadra, TERCA, hora("08:00"))
+
+        self.assertEqual(list(listar_reservas_do_usuario(self.usuario)), [terca, tarde, manha])
+
+    def test_inclui_reserva_cancelada_com_o_status_atual(self):
+        reserva = criar_reserva(self.usuario, self.quadra, SEGUNDA, hora("08:00"))
+        reserva.status = Reserva.CANCELADA
+        reserva.save()
+
+        self.assertEqual([r.status for r in listar_reservas_do_usuario(self.usuario)], [Reserva.CANCELADA])
+
+    def test_usuario_sem_reservas_recebe_lista_vazia(self):
+        criar_reserva(self.outro, self.quadra, SEGUNDA, hora("08:00"))
+
+        self.assertEqual(list(listar_reservas_do_usuario(self.usuario)), [])
+
+    def test_busca_a_quadra_junto_sem_consulta_extra_por_reserva(self):
+        for inicio in ["08:00", "09:00", "10:00"]:
+            criar_reserva(self.usuario, self.quadra, SEGUNDA, hora(inicio))
+
+        with self.assertNumQueries(1):
+            for reserva in listar_reservas_do_usuario(self.usuario):
+                reserva.quadra.nome
+
+
+class TelaMinhasReservasTests(TestCase):
+    """H08: tela de visualizacao das minhas reservas."""
+
+    def setUp(self):
+        self.usuario = get_user_model().objects.create_user("aluno@teste.com", "Aluno Teste", "senha-forte-123")
+        self.outro = get_user_model().objects.create_user("outro@teste.com", "Outro", "senha-forte-123")
+        self.quadra = criar_quadra(nome="Quadra Azul")
+        self.url = reverse("reservas:minhas")
+
+    def test_visitante_e_enviado_para_o_login_e_volta_para_a_tela(self):
+        resposta = self.client.get(self.url)
+
+        self.assertRedirects(resposta, f"{reverse('usuarios:login')}?next={self.url}")
+
+    def test_exibe_quadra_data_horario_e_status(self):
+        criar_reserva(self.usuario, self.quadra, SEGUNDA, hora("09:00"))
+        self.client.force_login(self.usuario)
+
+        resposta = self.client.get(self.url)
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertContains(resposta, "Quadra Azul")
+        self.assertContains(resposta, "07/01/2030")
+        self.assertContains(resposta, "09:00 às 10:00")
+        self.assertContains(resposta, "Confirmada")
+
+    def test_nao_exibe_reservas_de_outras_contas(self):
+        criar_reserva(self.usuario, self.quadra, SEGUNDA, hora("09:00"))
+        criar_reserva(self.outro, self.quadra, SEGUNDA, hora("10:00"))
+        self.client.force_login(self.usuario)
+
+        resposta = self.client.get(self.url)
+
+        self.assertContains(resposta, "09:00 às 10:00")
+        self.assertNotContains(resposta, "10:00 às 11:00")
+        self.assertNotContains(resposta, "outro@teste.com")
+
+    def test_reflete_a_mudanca_de_status(self):
+        reserva = criar_reserva(self.usuario, self.quadra, SEGUNDA, hora("09:00"))
+        self.client.force_login(self.usuario)
+        self.assertContains(self.client.get(self.url), "Confirmada")
+
+        reserva.status = Reserva.CANCELADA
+        reserva.save()
+        resposta = self.client.get(self.url)
+
+        self.assertContains(resposta, "Cancelada")
+        self.assertNotContains(resposta, "Confirmada")
+
+    def test_sem_reservas_informa_que_a_lista_esta_vazia(self):
+        criar_reserva(self.outro, self.quadra, SEGUNDA, hora("09:00"))
+        self.client.force_login(self.usuario)
+
+        resposta = self.client.get(self.url)
+
+        self.assertContains(resposta, "Você ainda não tem reservas")
+        self.assertNotContains(resposta, "09:00 às 10:00")
+
+    def test_reserva_feita_na_tela_de_horarios_aparece_na_lista(self):
+        self.client.force_login(self.usuario)
+        self.client.post(reverse("reservas:reservar", args=[self.quadra.pk]), {"data": "2030-01-07", "hora_inicio": "08:00"})
+
+        resposta = self.client.get(self.url)
+
+        self.assertContains(resposta, "08:00 às 09:00")
+
+    def test_telas_de_navegacao_ligam_para_minhas_reservas_so_quando_logado(self):
+        link = reverse("reservas:minhas")
+        urls = [reverse("quadras:lista"), reverse("reservas:horarios", args=[self.quadra.pk])]
+
+        for url in urls:
+            self.assertNotContains(self.client.get(url), f'href="{link}"')
+
+        self.client.force_login(self.usuario)
+        for url in urls:
+            self.assertContains(self.client.get(url), f'href="{link}"')

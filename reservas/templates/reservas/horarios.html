@@ -32,6 +32,7 @@
             <form class="sessao" method="post" action="{% url 'usuarios:logout' %}">
                 {% csrf_token %}
                 <span>Olá, {{ user.get_short_name }}</span>
+                <a class="link-minhas" href="{% url 'reservas:minhas' %}">Minhas reservas</a>
                 <button type="submit" class="link-sair">Sair</button>
             </form>
         {% endif %}
