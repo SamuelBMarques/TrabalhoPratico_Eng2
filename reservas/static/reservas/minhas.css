@@ -78,9 +78,11 @@
     margin: 0;
 }
 
-.reserva-acoes .botao-perigo {
+.reserva-acoes .botao-perigo,
+.reserva-acoes .botao-secundario {
     padding: 6px 14px;
     font-size: 0.9rem;
+    text-decoration: none;
 }
 
 .vazio .botao-secundario {

@@ -52,6 +52,7 @@ def gerar_horarios_de_funcionamento(quadra: Quadra, data: datetime.date) -> list
 
 def buscar_periodos_ocupados(quadra: Quadra, data: datetime.date) -> list[Horario]:
     """junta as reservas confirmadas e os bloqueios da quadra na data."""
+    # reserva cancelada nao entra aqui, entao o horario dela volta a ficar livre na hora
     reservas = Reserva.objects.filter(quadra=quadra, data=data, status=Reserva.CONFIRMADA)
     bloqueios = Bloqueio.objects.filter(quadra=quadra, data=data)
     periodos = list(reservas.values_list("hora_inicio", "hora_fim")) + list(bloqueios.values_list("hora_inicio", "hora_fim"))

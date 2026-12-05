@@ -56,7 +56,8 @@ def reservar(request, quadra_id):
 @login_required
 def minhas(request):
     """lista as reservas do usuario logado, sem acesso as de outras contas."""
-    return render(request, "reservas/minhas.html", {"reservas": listar_reservas_do_usuario(request.user)})
+    # hoje vai pra tela pra mostrar o link de horarios so nas reservas canceladas que ainda nao passaram
+    return render(request, "reservas/minhas.html", {"reservas": listar_reservas_do_usuario(request.user), "hoje": timezone.localdate()})
 
 
 """funcao que recebe o pedido de cancelamento e mostra o resultado na tela"""
@@ -71,6 +72,6 @@ def cancelar(request, pk):
     except ValidationError as erro:
         messages.error(request, erro.messages[0])
     else:
-        messages.success(request, f"Reserva cancelada: {reserva.quadra.nome}, {reserva.data:%d/%m/%Y}, das {reserva.hora_inicio:%H:%M} às {reserva.hora_fim:%H:%M}.")
+        messages.success(request, f"Reserva cancelada: {reserva.quadra.nome}, {reserva.data:%d/%m/%Y}, das {reserva.hora_inicio:%H:%M} às {reserva.hora_fim:%H:%M}. O horário já está livre para novas reservas.")
 
     return redirect("reservas:minhas")
