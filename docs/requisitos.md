@@ -82,12 +82,12 @@ O Sistema de Reserva de Quadras centraliza a consulta de quadras esportivas e o 
 **Como** usuário, **eu quero** cancelar uma reserva minha **para** liberar o horário quando não puder comparecer.
 
 **Critérios de aceitação:**
-- [ ] O sistema verifica se a reserva existe e se pode ser cancelada, conforme as regras de cancelamento definidas pelo projeto.
-- [ ] Um usuário comum só pode cancelar as próprias reservas.
-- [ ] Um administrador pode cancelar ou gerenciar reservas conforme suas permissões.
-- [ ] Após o cancelamento, o status da reserva é atualizado.
-- [ ] O horário volta a ficar disponível quando não houver outra restrição aplicável.
-- [ ] O sistema informa o resultado da operação.
+- [x] O sistema verifica se a reserva existe e se pode ser cancelada, conforme as regras de cancelamento definidas pelo projeto.
+- [x] Um usuário comum só pode cancelar as próprias reservas.
+- [x] Um administrador pode cancelar ou gerenciar reservas conforme suas permissões.
+- [x] Após o cancelamento, o status da reserva é atualizado.
+- [x] O horário volta a ficar disponível quando não houver outra restrição aplicável.
+- [x] O sistema informa o resultado da operação.
 
 ### H08 — Visualizar minhas reservas (Essencial)
 **Como** usuário autenticado, **eu quero** consultar minhas reservas **para** acompanhar meus agendamentos.
