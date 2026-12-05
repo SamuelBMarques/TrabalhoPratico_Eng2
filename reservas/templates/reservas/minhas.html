@@ -28,6 +28,10 @@
             <button type="submit" class="link-sair">Sair</button>
         </form>
 
+        {% for message in messages %}
+            <div class="aviso {% if message.tags == 'error' %}aviso-erro{% else %}aviso-sucesso{% endif %}" role="status"><p>{{ message }}</p></div>
+        {% endfor %}
+
         {% if reservas %}
             <ul class="lista-reservas">
                 {% for reserva in reservas %}
@@ -36,7 +40,15 @@
                             <h2>{{ reserva.quadra.nome }}</h2>
                             <p>{{ reserva.data|date:"d/m/Y" }} · {{ reserva.hora_inicio|time:"H:i" }} às {{ reserva.hora_fim|time:"H:i" }}</p>
                         </div>
-                        <span class="etiqueta {% if reserva.status == 'confirmada' %}etiqueta-ativa{% else %}etiqueta-inativa{% endif %}">{{ reserva.get_status_display }}</span>
+                        <div class="reserva-acoes">
+                            <span class="etiqueta {% if reserva.status == 'confirmada' %}etiqueta-ativa{% else %}etiqueta-inativa{% endif %}">{{ reserva.get_status_display }}</span>
+                            {% if reserva.pode_cancelar %}
+                                <form method="post" action="{% url 'reservas:cancelar' reserva.pk %}" onsubmit="return confirm('Cancelar a reserva da {{ reserva.quadra.nome|escapejs }} em {{ reserva.data|date:"d/m/Y" }} às {{ reserva.hora_inicio|time:"H:i" }}?');">
+                                    {% csrf_token %}
+                                    <button type="submit" class="botao-perigo" aria-label="Cancelar reserva da {{ reserva.quadra.nome }} em {{ reserva.data|date:'d/m/Y' }} às {{ reserva.hora_inicio|time:'H:i' }}">Cancelar</button>
+                                </form>
+                            {% endif %}
+                        </div>
                     </li>
                 {% endfor %}
             </ul>

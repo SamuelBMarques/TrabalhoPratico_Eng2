@@ -1,7 +1,10 @@
 """modelos dos periodos que ocupam uma quadra: reservas e bloqueios."""
+import datetime
+
 from django.conf import settings
 from django.db import models
 from django.db.models import F, Q
+from django.utils import timezone
 
 from quadras.models import Quadra
 
@@ -32,6 +35,15 @@ class Reserva(models.Model):
 
     def __str__(self):
         return f"{self.quadra} em {self.data:%d/%m/%Y} das {self.hora_inicio:%H:%M} às {self.hora_fim:%H:%M}"
+
+    """diz se a tela deve mostrar o botao de cancelar, so pra confirmada que ainda nao comecou"""
+    @property
+    def pode_cancelar(self):
+        if self.status != self.CONFIRMADA:
+            return False
+        # junta data e hora da reserva pra comparar com agora
+        inicio = timezone.make_aware(datetime.datetime.combine(self.data, self.hora_inicio))
+        return inicio > timezone.localtime()
 
 
 class Bloqueio(models.Model):
