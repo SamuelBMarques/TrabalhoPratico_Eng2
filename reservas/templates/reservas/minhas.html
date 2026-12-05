@@ -47,6 +47,8 @@
                                     {% csrf_token %}
                                     <button type="submit" class="botao-perigo" aria-label="Cancelar reserva da {{ reserva.quadra.nome }} em {{ reserva.data|date:'d/m/Y' }} às {{ reserva.hora_inicio|time:'H:i' }}">Cancelar</button>
                                 </form>
+                            {% elif reserva.status == 'cancelada' and reserva.data >= hoje %}
+                                <a class="botao-secundario" href="{% url 'reservas:horarios' reserva.quadra.pk %}?data={{ reserva.data|date:'Y-m-d' }}">Ver horários</a>
                             {% endif %}
                         </div>
                     </li>
