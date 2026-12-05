@@ -1,15 +1,17 @@
-"""views relacionadas a consulta de horarios e a criacao de reservas."""
+"""views relacionadas a consulta de horarios, a criacao e ao cancelamento de reservas."""
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.http import require_POST
 
 from quadras.models import Quadra
 
 from .forms import ConsultaHorariosForm, ReservaForm
-from .services import criar_reserva, listar_horarios_disponiveis, listar_reservas_do_usuario
+from .models import Reserva
+from .services import cancelar_reserva, criar_reserva, listar_horarios_disponiveis, listar_reservas_do_usuario
 
 
 def horarios(request, quadra_id):
@@ -55,3 +57,20 @@ def reservar(request, quadra_id):
 def minhas(request):
     """lista as reservas do usuario logado, sem acesso as de outras contas."""
     return render(request, "reservas/minhas.html", {"reservas": listar_reservas_do_usuario(request.user)})
+
+
+"""funcao que recebe o pedido de cancelamento e mostra o resultado na tela"""
+@login_required
+@require_POST
+def cancelar(request, pk):
+    # se a reserva nao existe ja devolve pagina nao encontrada
+    reserva = get_object_or_404(Reserva, pk=pk)
+
+    try:
+        cancelar_reserva(reserva, request.user)
+    except ValidationError as erro:
+        messages.error(request, erro.messages[0])
+    else:
+        messages.success(request, f"Reserva cancelada: {reserva.quadra.nome}, {reserva.data:%d/%m/%Y}, das {reserva.hora_inicio:%H:%M} às {reserva.hora_fim:%H:%M}.")
+
+    return redirect("reservas:minhas")

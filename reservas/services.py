@@ -1,8 +1,8 @@
-"""servicos relacionados a consulta de horarios disponiveis e a criacao de reservas."""
+"""servicos relacionados a consulta de horarios disponiveis, a criacao e ao cancelamento de reservas."""
 import datetime
 from typing import NamedTuple
 
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError
 from django.db.models import QuerySet
 from django.utils import timezone
@@ -102,3 +102,27 @@ def listar_reservas_do_usuario(usuario) -> QuerySet[Reserva]:
     """retorna as reservas da propria conta, da mais recente para a mais antiga, com o status atual."""
     # a quadra ja vem junto para a tela nao fazer uma consulta por reserva
     return Reserva.objects.filter(usuario=usuario).select_related("quadra").order_by("-data", "-hora_inicio")
+
+
+"""funcao que cancela uma reserva, conferindo dono, status e se ainda nao comecou"""
+def cancelar_reserva(reserva: Reserva, usuario, agora: datetime.datetime | None = None) -> Reserva:
+    # usuario comum so mexe na propria reserva, admin pode cancelar qualquer uma
+    if reserva.usuario_id != usuario.pk and not usuario.is_staff:
+        raise PermissionDenied
+
+    # so reserva confirmada pode ser cancelada
+    if reserva.status != Reserva.CONFIRMADA:
+        raise ValidationError("Essa reserva já foi cancelada.")
+
+    # junta data e hora pra comparar com o momento atual
+    agora = agora or timezone.localtime()
+    inicio = timezone.make_aware(datetime.datetime.combine(reserva.data, reserva.hora_inicio))
+
+    # reserva que ja comecou ou ja passou nao da mais pra cancelar
+    if inicio <= agora:
+        raise ValidationError("Não é possível cancelar uma reserva que já começou ou já passou.")
+
+    # muda so o status, a reserva continua no historico
+    reserva.status = Reserva.CANCELADA
+    reserva.save(update_fields=["status"])
+    return reserva
