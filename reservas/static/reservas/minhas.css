@@ -67,6 +67,22 @@
     font-weight: 500;
 }
 
+/* status e botao de cancelar lado a lado no canto da reserva */
+.reserva-acoes {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.reserva-acoes form {
+    margin: 0;
+}
+
+.reserva-acoes .botao-perigo {
+    padding: 6px 14px;
+    font-size: 0.9rem;
+}
+
 .vazio .botao-secundario {
     display: inline-block;
     margin-top: 16px;
