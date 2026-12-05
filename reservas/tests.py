@@ -2,7 +2,7 @@ import datetime
 from unittest import mock
 
 from django.contrib.auth import get_user_model
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
 from django.test import Client, TestCase
 from django.urls import reverse
@@ -11,7 +11,7 @@ from django.utils import timezone
 from quadras.services import cadastrar_quadra, desativar_quadra
 
 from .models import Bloqueio, Reserva
-from .services import Horario, criar_reserva, horario_esta_disponivel, listar_horarios_disponiveis, listar_reservas_do_usuario
+from .services import Horario, cancelar_reserva, criar_reserva, horario_esta_disponivel, listar_horarios_disponiveis, listar_reservas_do_usuario
 
 TODOS_OS_DIAS = ["seg", "ter", "qua", "qui", "sex", "sab", "dom"]
 SEGUNDA = datetime.date(2030, 1, 7)
@@ -488,3 +488,182 @@ class TelaMinhasReservasTests(TestCase):
         self.client.force_login(self.usuario)
         for url in urls:
             self.assertContains(self.client.get(url), f'href="{link}"')
+
+"""testes da regra de cancelamento, direto no service"""
+class CancelarReservaTests(TestCase):
+
+    def setUp(self):
+        self.usuario = get_user_model().objects.create_user("aluno@teste.com", "Aluno Teste", "senha-forte-123")
+        self.outro = get_user_model().objects.create_user("outro@teste.com", "Outro", "senha-forte-123")
+        self.quadra = criar_quadra()
+
+    def test_dono_cancela_e_o_status_muda_para_cancelada(self):
+        reserva = criar_reserva(self.usuario, self.quadra, SEGUNDA, hora("09:00"))
+
+        cancelar_reserva(reserva, self.usuario)
+
+        # confere no banco e nao so no objeto em memoria
+        reserva.refresh_from_db()
+        self.assertEqual(reserva.status, Reserva.CANCELADA)
+
+    def test_reserva_cancelada_continua_no_historico(self):
+        reserva = criar_reserva(self.usuario, self.quadra, SEGUNDA, hora("09:00"))
+
+        cancelar_reserva(reserva, self.usuario)
+
+        self.assertEqual(list(listar_reservas_do_usuario(self.usuario)), [reserva])
+
+    def test_nao_cancela_reserva_de_outro_usuario(self):
+        reserva = criar_reserva(self.outro, self.quadra, SEGUNDA, hora("09:00"))
+
+        with self.assertRaises(PermissionDenied):
+            cancelar_reserva(reserva, self.usuario)
+
+        reserva.refresh_from_db()
+        self.assertEqual(reserva.status, Reserva.CONFIRMADA)
+
+    def test_admin_cancela_reserva_de_outro_usuario(self):
+        admin = get_user_model().objects.create_user("admin@teste.com", "Admin", "senha-forte-123", is_staff=True)
+        reserva = criar_reserva(self.outro, self.quadra, SEGUNDA, hora("09:00"))
+
+        cancelar_reserva(reserva, admin)
+
+        reserva.refresh_from_db()
+        self.assertEqual(reserva.status, Reserva.CANCELADA)
+
+    def test_nao_cancela_reserva_ja_cancelada(self):
+        reserva = criar_reserva(self.usuario, self.quadra, SEGUNDA, hora("09:00"))
+        cancelar_reserva(reserva, self.usuario)
+
+        with self.assertRaisesMessage(ValidationError, "já foi cancelada"):
+            cancelar_reserva(reserva, self.usuario)
+
+    def test_nao_cancela_reserva_que_ja_passou(self):
+        reserva = criar_reserva(self.usuario, self.quadra, SEGUNDA, hora("09:00"))
+        # finge que agora e o dia seguinte da reserva
+        depois = timezone.make_aware(datetime.datetime.combine(TERCA, hora("12:00")))
+
+        with self.assertRaisesMessage(ValidationError, "já começou ou já passou"):
+            cancelar_reserva(reserva, self.usuario, agora=depois)
+
+        reserva.refresh_from_db()
+        self.assertEqual(reserva.status, Reserva.CONFIRMADA)
+
+    def test_nao_cancela_reserva_que_ja_comecou(self):
+        reserva = criar_reserva(self.usuario, self.quadra, SEGUNDA, hora("09:00"))
+        # agora exatamente no horario de inicio ja conta como comecou
+        inicio = timezone.make_aware(datetime.datetime.combine(SEGUNDA, hora("09:00")))
+
+        with self.assertRaises(ValidationError):
+            cancelar_reserva(reserva, self.usuario, agora=inicio)
+
+    def test_horario_cancelado_volta_a_ficar_disponivel(self):
+        reserva = criar_reserva(self.usuario, self.quadra, SEGUNDA, hora("09:00"))
+        self.assertNotIn("09:00", inicios(listar_horarios_disponiveis(self.quadra, SEGUNDA)))
+
+        cancelar_reserva(reserva, self.usuario)
+
+        self.assertIn("09:00", inicios(listar_horarios_disponiveis(self.quadra, SEGUNDA)))
+
+    def test_outro_usuario_reserva_o_horario_cancelado(self):
+        reserva = criar_reserva(self.usuario, self.quadra, SEGUNDA, hora("09:00"))
+        cancelar_reserva(reserva, self.usuario)
+
+        # a constraint de horario unico so vale pra confirmada, entao nao pode dar conflito
+        nova = criar_reserva(self.outro, self.quadra, SEGUNDA, hora("09:00"))
+
+        self.assertEqual(nova.status, Reserva.CONFIRMADA)
+        self.assertNotIn("09:00", inicios(listar_horarios_disponiveis(self.quadra, SEGUNDA)))
+
+
+"""testes do cancelamento pela tela de minhas reservas"""
+class TelaCancelarReservaTests(TestCase):
+
+    def setUp(self):
+        self.usuario = get_user_model().objects.create_user("aluno@teste.com", "Aluno Teste", "senha-forte-123")
+        self.outro = get_user_model().objects.create_user("outro@teste.com", "Outro", "senha-forte-123")
+        self.quadra = criar_quadra(nome="Quadra Azul")
+        self.reserva = criar_reserva(self.usuario, self.quadra, SEGUNDA, hora("09:00"))
+        self.url = reverse("reservas:cancelar", args=[self.reserva.pk])
+
+    def test_cancela_e_mostra_mensagem_de_sucesso(self):
+        self.client.force_login(self.usuario)
+
+        resposta = self.client.post(self.url, follow=True)
+
+        self.assertRedirects(resposta, reverse("reservas:minhas"))
+        self.assertContains(resposta, "Reserva cancelada: Quadra Azul")
+        self.assertContains(resposta, "já está livre")
+        self.reserva.refresh_from_db()
+        self.assertEqual(self.reserva.status, Reserva.CANCELADA)
+
+    def test_botao_de_cancelar_some_depois_do_cancelamento(self):
+        self.client.force_login(self.usuario)
+        self.assertContains(self.client.get(reverse("reservas:minhas")), ">Cancelar</button>")
+
+        resposta = self.client.post(self.url, follow=True)
+
+        self.assertNotContains(resposta, ">Cancelar</button>")
+        self.assertContains(resposta, "Ver horários")
+
+    def test_cancelar_de_novo_mostra_erro(self):
+        self.client.force_login(self.usuario)
+        self.client.post(self.url)
+
+        resposta = self.client.post(self.url, follow=True)
+
+        self.assertContains(resposta, "já foi cancelada")
+        self.assertContains(resposta, "aviso-erro")
+
+    def test_reserva_que_ja_passou_nao_tem_botao_e_nao_cancela(self):
+        # reserva antiga do outro usuario, criada direto no banco porque o service nao deixa reservar no passado
+        passada = Reserva.objects.create(usuario=self.outro, quadra=self.quadra, data=datetime.date(2020, 1, 6), hora_inicio=hora("09:00"), hora_fim=hora("10:00"))
+        self.client.force_login(self.outro)
+
+        self.assertEqual(self.client.get(reverse("reservas:minhas")).content.decode().count(">Cancelar</button>"), 0)
+        resposta = self.client.post(reverse("reservas:cancelar", args=[passada.pk]), follow=True)
+
+        self.assertContains(resposta, "já começou ou já passou")
+        passada.refresh_from_db()
+        self.assertEqual(passada.status, Reserva.CONFIRMADA)
+
+    def test_outro_usuario_recebe_403(self):
+        self.client.force_login(self.outro)
+
+        resposta = self.client.post(self.url)
+
+        self.assertEqual(resposta.status_code, 403)
+        self.reserva.refresh_from_db()
+        self.assertEqual(self.reserva.status, Reserva.CONFIRMADA)
+
+    def test_get_nao_cancela(self):
+        self.client.force_login(self.usuario)
+
+        resposta = self.client.get(self.url)
+
+        self.assertEqual(resposta.status_code, 405)
+        self.reserva.refresh_from_db()
+        self.assertEqual(self.reserva.status, Reserva.CONFIRMADA)
+
+    def test_reserva_inexistente_da_404(self):
+        self.client.force_login(self.usuario)
+
+        resposta = self.client.post(reverse("reservas:cancelar", args=[9999]))
+
+        self.assertEqual(resposta.status_code, 404)
+
+    def test_visitante_vai_para_o_login(self):
+        resposta = self.client.post(self.url)
+
+        self.assertRedirects(resposta, f"{reverse('usuarios:login')}?next={self.url}", fetch_redirect_response=False)
+        self.reserva.refresh_from_db()
+        self.assertEqual(self.reserva.status, Reserva.CONFIRMADA)
+
+    def test_horario_cancelado_aparece_na_tela_de_horarios(self):
+        self.client.force_login(self.usuario)
+        url_horarios = f"{reverse('reservas:horarios', args=[self.quadra.pk])}?data=2030-01-07"
+        self.assertNotContains(self.client.get(url_horarios), 'value="09:00"')
+
+        self.client.post(self.url)
+
+        self.assertContains(self.client.get(url_horarios), 'value="09:00"')
