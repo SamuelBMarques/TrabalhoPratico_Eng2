@@ -1,17 +1,23 @@
 """views relacionadas a consulta de horarios, a criacao e ao cancelamento de reservas."""
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_POST, require_http_methods
 
 from quadras.models import Quadra
 
-from .forms import ConsultaHorariosForm, ReservaForm
+from .forms import AlterarReservaForm, ConsultaHorariosForm, ReservaForm
 from .models import Reserva
-from .services import cancelar_reserva, criar_reserva, listar_horarios_disponiveis, listar_reservas_do_usuario
+from .services import (
+    alterar_reserva,
+    cancelar_reserva,
+    criar_reserva,
+    listar_horarios_disponiveis,
+    listar_reservas_do_usuario,
+)
 
 
 def horarios(request, quadra_id):
@@ -58,6 +64,47 @@ def minhas(request):
     """lista as reservas do usuario logado, sem acesso as de outras contas."""
     # hoje vai pra tela pra mostrar o link de horarios so nas reservas canceladas que ainda nao passaram
     return render(request, "reservas/minhas.html", {"reservas": listar_reservas_do_usuario(request.user), "hoje": timezone.localdate()})
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def editar(request, pk):
+    reserva = get_object_or_404(Reserva.objects.select_related("quadra"), pk=pk)
+    if reserva.usuario_id != request.user.pk and not request.user.is_staff:
+        raise PermissionDenied
+    if not reserva.pode_cancelar:
+        messages.error(request, "Só é possível alterar reservas confirmadas que ainda não começaram.")
+        return redirect("reservas:minhas")
+
+    salvando = request.method == "POST"
+    dados_data = request.POST if salvando else request.GET or {"data": reserva.data.isoformat()}
+    consulta = ConsultaHorariosForm({"data": dados_data.get("data")})
+    data = consulta.cleaned_data["data"] if consulta.is_valid() else None
+    horarios = []
+    if data is not None:
+        horarios = listar_horarios_disponiveis(reserva.quadra, data, ignorar_reserva_id=reserva.pk)
+
+    form = AlterarReservaForm(
+        request.POST if salvando else None,
+        horarios=horarios,
+        initial={"hora_inicio": reserva.hora_inicio.isoformat()} if data == reserva.data else None,
+    )
+    if salvando and data is not None and form.is_valid():
+        try:
+            reserva = alterar_reserva(reserva, request.user, data, form.cleaned_data["hora_inicio"])
+        except ValidationError as erro:
+            form.add_error(None, erro)
+        else:
+            messages.success(
+                request,
+                f"Reserva alterada: {reserva.quadra.nome}, {reserva.data:%d/%m/%Y}, "
+                f"das {reserva.hora_inicio:%H:%M} às {reserva.hora_fim:%H:%M}.",
+            )
+            return redirect("reservas:minhas")
+
+    return render(request, "reservas/editar.html", {
+        "reserva": reserva, "consulta": consulta, "form": form, "data": data, "horarios": horarios,
+    })
 
 
 """funcao que recebe o pedido de cancelamento e mostra o resultado na tela"""
