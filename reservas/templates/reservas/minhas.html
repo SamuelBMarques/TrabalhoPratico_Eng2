@@ -43,6 +43,7 @@
                         <div class="reserva-acoes">
                             <span class="etiqueta {% if reserva.status == 'confirmada' %}etiqueta-ativa{% else %}etiqueta-inativa{% endif %}">{{ reserva.get_status_display }}</span>
                             {% if reserva.pode_cancelar %}
+                                <a class="botao-secundario" href="{% url 'reservas:editar' reserva.pk %}" aria-label="Alterar reserva da {{ reserva.quadra.nome }} em {{ reserva.data|date:'d/m/Y' }} às {{ reserva.hora_inicio|time:'H:i' }}">Alterar</a>
                                 <form method="post" action="{% url 'reservas:cancelar' reserva.pk %}" onsubmit="return confirm('Cancelar a reserva da {{ reserva.quadra.nome|escapejs }} em {{ reserva.data|date:"d/m/Y" }} às {{ reserva.hora_inicio|time:"H:i" }}?');">
                                     {% csrf_token %}
                                     <button type="submit" class="botao-perigo" aria-label="Cancelar reserva da {{ reserva.quadra.nome }} em {{ reserva.data|date:'d/m/Y' }} às {{ reserva.hora_inicio|time:'H:i' }}">Cancelar</button>

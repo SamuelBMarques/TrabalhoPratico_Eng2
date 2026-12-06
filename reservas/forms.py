@@ -1,4 +1,6 @@
 """formularios relacionados a consulta de horarios."""
+import datetime
+
 from django import forms
 from django.utils import timezone
 
@@ -24,3 +26,22 @@ class ReservaForm(forms.Form):
 
     data = forms.DateField()
     hora_inicio = forms.TimeField()
+
+
+class AlterarReservaForm(forms.Form):
+    hora_inicio = forms.TypedChoiceField(
+        label="Novo horário",
+        coerce=datetime.time.fromisoformat,
+        error_messages={
+            "required": "Escolha um horário.",
+            "invalid_choice": "Esse horário não está mais disponível. Escolha outro.",
+        },
+    )
+
+    def __init__(self, *args, horarios, **kwargs):
+        super().__init__(*args, **kwargs)
+        opcoes = [
+            (horario.inicio.isoformat(), f"{horario.inicio:%H:%M} às {horario.fim:%H:%M}")
+            for horario in horarios
+        ]
+        self.fields["hora_inicio"].choices = [("", "Selecione um horário"), *opcoes]

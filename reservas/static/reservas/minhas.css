@@ -70,6 +70,7 @@
 /* status e botao de cancelar lado a lado no canto da reserva */
 .reserva-acoes {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 12px;
 }

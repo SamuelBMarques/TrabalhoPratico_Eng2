@@ -1,0 +1,74 @@
+{% load static %}
+<!doctype html>
+<html lang="pt-br">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Alterar reserva | Reserva de Quadras</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap">
+    <link rel="stylesheet" href="{% static 'quadras/cadastro.css' %}">
+    <link rel="stylesheet" href="{% static 'quadras/lista.css' %}">
+    <link rel="stylesheet" href="{% static 'reservas/horarios.css' %}">
+    <link rel="stylesheet" href="{% static 'reservas/editar.css' %}">
+</head>
+<body>
+    <header class="topo" style="--foto: url('{% static 'quadras/img/quadra-futsal.webp' %}')">
+        <div class="topo-conteudo">
+            <a class="voltar" href="{% url 'reservas:minhas' %}">← Minhas reservas</a>
+            <h1>Alterar reserva</h1>
+            <p class="topo-texto">{{ reserva.quadra.nome }} · {{ reserva.quadra.tipo }}</p>
+        </div>
+    </header>
+
+    <main class="catalogo">
+        <section class="reserva-atual" aria-labelledby="titulo-reserva-atual">
+            <h2 id="titulo-reserva-atual" class="titulo-horarios">Reserva atual</h2>
+            <p>{{ reserva.data|date:"d/m/Y" }} · {{ reserva.hora_inicio|time:"H:i" }} às {{ reserva.hora_fim|time:"H:i" }}</p>
+        </section>
+
+        <form class="consulta consulta-alteracao" method="get" novalidate>
+            <div class="campo">
+                <label for="{{ consulta.data.id_for_label }}">Nova data</label>
+                {{ consulta.data }}
+                {% for erro in consulta.data.errors %}
+                    <p class="erro" role="alert">{{ erro }}</p>
+                {% endfor %}
+            </div>
+            <button type="submit" class="botao-secundario">Consultar horários</button>
+        </form>
+
+        {% if data %}
+            {% for erro in form.non_field_errors %}
+                <div class="aviso aviso-erro" role="alert"><p>{{ erro }}</p></div>
+            {% endfor %}
+            {% if horarios %}
+                <section aria-labelledby="titulo-novo-horario">
+                    <h2 id="titulo-novo-horario" class="titulo-horarios">Horários em {{ data|date:"d/m/Y" }}</h2>
+                    <form class="form-alteracao" method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="data" value="{{ data|date:'Y-m-d' }}">
+                        <div class="campo">
+                            {{ form.hora_inicio.label_tag }}
+                            {{ form.hora_inicio }}
+                            {% for erro in form.hora_inicio.errors %}
+                                <p class="erro" role="alert">{{ erro }}</p>
+                            {% endfor %}
+                        </div>
+                        <div class="acoes-alteracao">
+                            <button type="submit" class="botao">Salvar alteração</button>
+                            <a class="botao-secundario" href="{% url 'reservas:minhas' %}">Voltar sem salvar</a>
+                        </div>
+                    </form>
+                </section>
+            {% else %}
+                <div class="vazio" role="status">
+                    <h2>Nenhum horário disponível</h2>
+                    <p>Não há horários livres em {{ data|date:"d/m/Y" }}. Consulte outra data.</p>
+                </div>
+            {% endif %}
+        {% endif %}
+    </main>
+</body>
+</html>
