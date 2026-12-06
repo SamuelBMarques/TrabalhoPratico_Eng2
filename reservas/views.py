@@ -2,7 +2,7 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.core.signing import Signer
+from django.core.signing import BadSignature, Signer
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -10,9 +10,10 @@ from django.utils.crypto import constant_time_compare
 from django.views.decorators.http import require_POST, require_http_methods
 
 from quadras.models import Quadra
+from quadras.views import exigir_administrador
 
-from .forms import AlterarReservaForm, ConsultaHorariosForm, FiltroHistoricoForm, ReservaForm
-from .models import Notificacao, Reserva
+from .forms import AlterarReservaForm, BloqueioForm, ConsultaHorariosForm, FiltroHistoricoForm, ReservaForm
+from .models import Bloqueio, Notificacao, Reserva
 from .services import (
     alterar_reserva,
     cancelar_reserva,
@@ -22,7 +23,67 @@ from .services import (
     listar_historico_do_usuario,
     listar_notificacoes_do_usuario,
     marcar_notificacao_como_lida,
+    ReservasConflitantes,
+    cadastrar_bloqueio,
+    listar_bloqueios,
+    remover_bloqueio,
+    versoes_das_reservas,
 )
+
+
+@require_http_methods(["GET", "POST"])
+def bloqueios(request):
+    resposta = exigir_administrador(request)
+    if resposta:
+        return resposta
+    form = BloqueioForm(request.POST if request.method == "POST" else None)
+    conflitos = []
+    confirmacao = ""
+    if request.method == "POST" and form.is_valid():
+        dados = form.cleaned_data
+        identidade = [dados["quadra"].pk, dados["data"].isoformat(), dados["hora_inicio"].isoformat(), dados["hora_fim"].isoformat(), dados["motivo"]]
+        cancelar = request.POST.get("cancelar_conflitantes") == "sim"
+        reservas_confirmadas = None
+        assinador = Signer(salt="reservas.bloqueios")
+        if cancelar and request.POST.get("confirmacao"):
+            try:
+                decisao = assinador.unsign_object(request.POST["confirmacao"])
+                if decisao["bloqueio"] == identidade:
+                    reservas_confirmadas = decisao["reservas"]
+            except BadSignature:
+                pass
+        try:
+            cadastrar_bloqueio(
+                request.user, dados["quadra"], dados["data"], dados["hora_inicio"], dados["hora_fim"], dados["motivo"],
+                cancelar_conflitantes=cancelar, reservas_confirmadas=reservas_confirmadas,
+            )
+        except ReservasConflitantes as erro:
+            conflitos = erro.reservas
+            confirmacao = assinador.sign_object({"bloqueio": identidade, "reservas": versoes_das_reservas(conflitos)})
+        except ValidationError as erro:
+            if hasattr(erro, "message_dict"):
+                for campo, erros in erro.message_dict.items():
+                    form.add_error(campo if campo in form.fields else None, erros)
+            else:
+                form.add_error(None, erro)
+        else:
+            messages.success(request, "Bloqueio cadastrado com sucesso.")
+            return redirect("reservas:bloqueios")
+    return render(request, "reservas/bloqueios.html", {
+        "form": form, "bloqueios": listar_bloqueios(request.user),
+        "conflitos": conflitos, "confirmacao": confirmacao,
+    })
+
+
+@require_POST
+def excluir_bloqueio(request, pk):
+    resposta = exigir_administrador(request)
+    if resposta:
+        return resposta
+    bloqueio = get_object_or_404(Bloqueio, pk=pk)
+    remover_bloqueio(bloqueio, request.user)
+    messages.success(request, "Bloqueio removido. A disponibilidade foi atualizada.")
+    return redirect("reservas:bloqueios")
 
 
 @login_required

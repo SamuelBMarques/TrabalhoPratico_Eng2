@@ -6,6 +6,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from quadras.services import cadastrar_quadra
@@ -162,3 +163,62 @@ class BloqueiosTests(TestCase):
         reserva = self.reservar()
         self.cadastrar(cancelar_conflitantes=True, reservas_confirmadas=versoes_das_reservas([reserva]))
         self.assertNotIn(Horario(time(10), time(11)), listar_horarios_disponiveis(self.quadra, self.data))
+
+    def dados_formulario(self, **kwargs):
+        dados = {"quadra": self.quadra.pk, "data": self.data.isoformat(), "hora_inicio": "10:00", "hora_fim": "11:00", "motivo": "Manutenção"}
+        dados.update(kwargs)
+        return dados
+
+    def test_interface_cadastra_lista_e_remove(self):
+        self.client.force_login(self.admin)
+        url = reverse("reservas:bloqueios")
+        self.assertContains(self.client.get(url), "Nenhum bloqueio cadastrado")
+        self.assertRedirects(self.client.post(url, self.dados_formulario()), url)
+        self.assertContains(self.client.get(url), "Manutenção")
+        remover = reverse("reservas:excluir_bloqueio", args=[Bloqueio.objects.get().pk])
+        self.assertRedirects(self.client.post(remover), url)
+        self.assertFalse(Bloqueio.objects.exists())
+
+    def test_interface_exibe_conflitos_e_exige_confirmacao(self):
+        reserva = self.reservar()
+        self.client.force_login(self.admin)
+        url = reverse("reservas:bloqueios")
+        dados = self.dados_formulario()
+        resposta = self.client.post(url, dados)
+        self.assertContains(resposta, "Reservas conflitantes")
+        self.assertEqual(resposta.context["conflitos"], [reserva])
+        self.assertFalse(Bloqueio.objects.exists())
+        dados.update(cancelar_conflitantes="sim", confirmacao=resposta.context["confirmacao"])
+        self.assertRedirects(self.client.post(url, dados), url)
+        reserva.refresh_from_db()
+        self.assertEqual(reserva.status, Reserva.CANCELADA)
+        self.assertEqual(Notificacao.objects.count(), 1)
+
+    def test_interface_recusa_token_adulterado_e_periodo_modificado(self):
+        reserva = self.reservar()
+        self.client.force_login(self.admin)
+        url = reverse("reservas:bloqueios")
+        resposta = self.client.post(url, self.dados_formulario())
+        token = resposta.context["confirmacao"]
+        for dados in [
+            self.dados_formulario(cancelar_conflitantes="sim", confirmacao=token + "x"),
+            self.dados_formulario(cancelar_conflitantes="sim", confirmacao=token, hora_fim="12:00"),
+        ]:
+            with self.subTest(dados=dados):
+                resposta = self.client.post(url, dados)
+                self.assertContains(resposta, "Reservas conflitantes")
+                self.assertFalse(Bloqueio.objects.exists())
+        reserva.refresh_from_db()
+        self.assertEqual(reserva.status, Reserva.CONFIRMADA)
+
+    def test_interface_recusa_usuario_comum(self):
+        self.client.force_login(self.usuario)
+        url = reverse("reservas:bloqueios")
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.client.post(url, self.dados_formulario()).status_code, 403)
+
+    def test_interface_mostra_erros_de_validacao(self):
+        self.client.force_login(self.admin)
+        resposta = self.client.post(reverse("reservas:bloqueios"), self.dados_formulario(hora_fim="09:00"))
+        self.assertTrue(resposta.context["form"].errors)
+        self.assertFalse(Bloqueio.objects.exists())
