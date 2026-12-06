@@ -2,9 +2,11 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.signing import Signer
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.crypto import constant_time_compare
 from django.views.decorators.http import require_POST, require_http_methods
 
 from quadras.models import Quadra
@@ -77,6 +79,16 @@ def editar(request, pk):
         return redirect("reservas:minhas")
 
     salvando = request.method == "POST"
+    # Vincula o formulário ao período que o usuário viu antes de editar.
+    versao_reserva = Signer(salt="reservas.editar").sign_object([
+        reserva.pk,
+        reserva.data.isoformat(),
+        reserva.hora_inicio.isoformat(),
+        reserva.hora_fim.isoformat(),
+    ])
+    formulario_desatualizado = salvando and not constant_time_compare(
+        request.POST.get("versao_reserva", ""), versao_reserva,
+    )
     dados_data = request.POST if salvando else request.GET or {"data": reserva.data.isoformat()}
     consulta = ConsultaHorariosForm({"data": dados_data.get("data")})
     data = consulta.cleaned_data["data"] if consulta.is_valid() else None
@@ -84,12 +96,12 @@ def editar(request, pk):
     if data is not None:
         horarios = listar_horarios_disponiveis(reserva.quadra, data, ignorar_reserva_id=reserva.pk)
 
-    form = AlterarReservaForm(
-        request.POST if salvando else None,
-        horarios=horarios,
-        initial={"hora_inicio": reserva.hora_inicio.isoformat()} if data == reserva.data else None,
-    )
-    if salvando and data is not None and form.is_valid():
+    pode_enviar = salvando and not formulario_desatualizado
+    initial = {}
+    if data == reserva.data and not formulario_desatualizado:
+        initial["hora_inicio"] = reserva.hora_inicio.isoformat()
+    form = AlterarReservaForm(request.POST if pode_enviar else None, horarios=horarios, initial=initial)
+    if pode_enviar and data is not None and form.is_valid():
         try:
             reserva = alterar_reserva(reserva, request.user, data, form.cleaned_data["hora_inicio"])
         except ValidationError as erro:
@@ -104,7 +116,8 @@ def editar(request, pk):
 
     return render(request, "reservas/editar.html", {
         "reserva": reserva, "consulta": consulta, "form": form, "data": data, "horarios": horarios,
-    })
+        "versao_reserva": versao_reserva, "formulario_desatualizado": formulario_desatualizado,
+    }, status=409 if formulario_desatualizado else 200)
 
 
 """funcao que recebe o pedido de cancelamento e mostra o resultado na tela"""
