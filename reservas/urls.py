@@ -5,6 +5,8 @@ from . import views
 app_name = "reservas"
 
 urlpatterns = [
+    path("notificacoes/", views.notificacoes, name="notificacoes"),
+    path("notificacoes/<int:pk>/ler/", views.ler_notificacao, name="ler_notificacao"),
     path("historico/", views.historico, name="historico"),
     path("minhas/", views.minhas, name="minhas"),
     path("<int:pk>/editar/", views.editar, name="editar"),

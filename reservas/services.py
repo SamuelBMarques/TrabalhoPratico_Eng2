@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from quadras.models import HorarioFuncionamento, Quadra
 
-from .models import Bloqueio, Reserva
+from .models import Bloqueio, Notificacao, Reserva
 
 DURACAO_HORARIO = datetime.timedelta(hours=1)
 
@@ -101,7 +101,10 @@ def criar_reserva(usuario, quadra: Quadra, data: datetime.date, inicio: datetime
         raise erro
 
     try:
-        return Reserva.objects.create(usuario=usuario, quadra=quadra, data=data, hora_inicio=inicio, hora_fim=fim)
+        with transaction.atomic():
+            reserva = Reserva.objects.create(usuario=usuario, quadra=quadra, data=data, hora_inicio=inicio, hora_fim=fim)
+            registrar_notificacao(reserva, Notificacao.CONFIRMACAO)
+            return reserva
     except IntegrityError:
         # outra pessoa reservou o mesmo horario entre a verificacao e o registro
         raise erro from None
@@ -157,6 +160,8 @@ def alterar_reserva(
     if horario is None:
         raise ValidationError("Esse horário não está mais disponível. Escolha outro.")
 
+    mudou = (data, horario.inicio, horario.fim) != (reserva.data, reserva.hora_inicio, reserva.hora_fim)
+
     # Evita sobrescrever um cancelamento ou uma alteração feita após a leitura da reserva.
     try:
         with transaction.atomic():
@@ -167,15 +172,16 @@ def alterar_reserva(
                 hora_inicio=reserva.hora_inicio,
                 hora_fim=reserva.hora_fim,
             ).update(data=data, hora_inicio=horario.inicio, hora_fim=horario.fim)
+            if not atualizadas:
+                raise ValidationError("A reserva mudou desde a consulta. Atualize os dados e tente novamente.")
+            reserva.data = data
+            reserva.hora_inicio = horario.inicio
+            reserva.hora_fim = horario.fim
+            if mudou:
+                registrar_notificacao(reserva, Notificacao.ALTERACAO)
     except IntegrityError:
         raise ValidationError("Esse horário não está mais disponível. Escolha outro.") from None
 
-    if not atualizadas:
-        raise ValidationError("A reserva mudou desde a consulta. Atualize os dados e tente novamente.")
-
-    reserva.data = data
-    reserva.hora_inicio = horario.inicio
-    reserva.hora_fim = horario.fim
     return reserva
 
 
@@ -198,6 +204,37 @@ def cancelar_reserva(reserva: Reserva, usuario, agora: datetime.datetime | None 
         raise ValidationError("Não é possível cancelar uma reserva que já começou ou já passou.")
 
     # muda so o status, a reserva continua no historico
+    with transaction.atomic():
+        atualizadas = Reserva.objects.filter(
+            pk=reserva.pk, status=Reserva.CONFIRMADA, data=reserva.data,
+            hora_inicio=reserva.hora_inicio, hora_fim=reserva.hora_fim,
+        ).update(status=Reserva.CANCELADA)
+        if not atualizadas:
+            raise ValidationError("A reserva mudou desde a consulta. Atualize os dados e tente novamente.")
+        registrar_notificacao(reserva, Notificacao.CANCELAMENTO)
     reserva.status = Reserva.CANCELADA
-    reserva.save(update_fields=["status"])
     return reserva
+
+
+def registrar_notificacao(reserva: Reserva, tipo: str) -> Notificacao:
+    """Guarda o texto do evento para preservar os dados informados naquele momento."""
+    acoes = {
+        Notificacao.CONFIRMACAO: "confirmada",
+        Notificacao.ALTERACAO: "alterada",
+        Notificacao.CANCELAMENTO: "cancelada",
+    }
+    mensagem = (
+        f"Reserva #{reserva.pk} {acoes[tipo]}: {reserva.quadra.nome}, "
+        f"{reserva.data:%d/%m/%Y}, das {reserva.hora_inicio:%H:%M} às {reserva.hora_fim:%H:%M}."
+    )
+    return Notificacao.objects.create(usuario_id=reserva.usuario_id, reserva=reserva, tipo=tipo, mensagem=mensagem)
+
+
+def listar_notificacoes_do_usuario(usuario):
+    return Notificacao.objects.filter(usuario=usuario)
+
+
+def marcar_notificacao_como_lida(notificacao: Notificacao, usuario):
+    if notificacao.usuario_id != usuario.pk:
+        raise PermissionDenied
+    Notificacao.objects.filter(pk=notificacao.pk, usuario=usuario, lida=False).update(lida=True)
