@@ -1,5 +1,31 @@
 /* tela de minhas reservas. cores, .topo, .catalogo, .etiqueta e .vazio vem de quadras/cadastro.css e quadras/lista.css */
 
+.filtros-historico {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 16px;
+    margin-bottom: 24px;
+}
+
+.filtros-historico p {
+    margin: 0;
+}
+
+.filtros-historico label {
+    display: block;
+    margin-bottom: 6px;
+}
+
+.filtros-historico input,
+.filtros-historico select {
+    max-width: 100%;
+    padding: 10px;
+    border: 1px solid var(--linha);
+    border-radius: 6px;
+    font: inherit;
+}
+
 .voltar {
     display: inline-block;
     margin-bottom: 20px;

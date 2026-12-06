@@ -22,6 +22,7 @@
     </header>
 
     <main class="catalogo">
+        <p><a class="botao-secundario" href="{% url 'reservas:historico' %}">Histórico de reservas</a></p>
         <form class="sessao" method="post" action="{% url 'usuarios:logout' %}">
             {% csrf_token %}
             <span>Olá, {{ user.get_short_name }}</span>

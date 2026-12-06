@@ -11,7 +11,7 @@ from django.views.decorators.http import require_POST, require_http_methods
 
 from quadras.models import Quadra
 
-from .forms import AlterarReservaForm, ConsultaHorariosForm, ReservaForm
+from .forms import AlterarReservaForm, ConsultaHorariosForm, FiltroHistoricoForm, ReservaForm
 from .models import Reserva
 from .services import (
     alterar_reserva,
@@ -19,6 +19,7 @@ from .services import (
     criar_reserva,
     listar_horarios_disponiveis,
     listar_reservas_do_usuario,
+    listar_historico_do_usuario,
 )
 
 
@@ -66,6 +67,16 @@ def minhas(request):
     """lista as reservas do usuario logado, sem acesso as de outras contas."""
     # hoje vai pra tela pra mostrar o link de horarios so nas reservas canceladas que ainda nao passaram
     return render(request, "reservas/minhas.html", {"reservas": listar_reservas_do_usuario(request.user), "hoje": timezone.localdate()})
+
+
+@login_required
+@require_http_methods(["GET"])
+def historico(request):
+    form = FiltroHistoricoForm(request.GET, usuario=request.user)
+    reservas = Reserva.objects.none()
+    if form.is_valid():
+        reservas = listar_historico_do_usuario(request.user, **form.cleaned_data)
+    return render(request, "reservas/historico.html", {"form": form, "reservas": reservas})
 
 
 @login_required
