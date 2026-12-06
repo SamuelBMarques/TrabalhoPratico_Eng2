@@ -23,6 +23,11 @@
     </header>
 
     <main class="catalogo">
+        {% if formulario_desatualizado %}
+            <div class="aviso aviso-erro" role="alert">
+                <p>A alteração não foi salva porque o formulário estava desatualizado. Confira a reserva atual e escolha novamente a data e o horário.</p>
+            </div>
+        {% endif %}
         <section class="reserva-atual" aria-labelledby="titulo-reserva-atual">
             <h2 id="titulo-reserva-atual" class="titulo-horarios">Reserva atual</h2>
             <p>{{ reserva.data|date:"d/m/Y" }} · {{ reserva.hora_inicio|time:"H:i" }} às {{ reserva.hora_fim|time:"H:i" }}</p>
@@ -49,6 +54,7 @@
                     <form class="form-alteracao" method="post">
                         {% csrf_token %}
                         <input type="hidden" name="data" value="{{ data|date:'Y-m-d' }}">
+                        <input type="hidden" name="versao_reserva" value="{{ versao_reserva }}">
                         <div class="campo">
                             {{ form.hora_inicio.label_tag }}
                             {{ form.hora_inicio }}
