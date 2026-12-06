@@ -1,8 +1,11 @@
 """views relacionadas a consulta de horarios, a criacao e ao cancelamento de reservas."""
+from urllib.parse import urlencode
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.signing import Signer
+from django.http import QueryDict
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -14,6 +17,7 @@ from quadras.views import exigir_administrador
 
 from .forms import (
     AlterarReservaForm,
+    AlterarStatusReservaForm,
     ConsultaHorariosForm,
     FiltroReservasForm,
     ReservaForm,
@@ -21,12 +25,16 @@ from .forms import (
 from .models import Reserva
 from .services import (
     alterar_reserva,
+    alterar_status_reserva,
     cancelar_reserva,
     criar_reserva,
     listar_horarios_disponiveis,
     listar_reservas_do_usuario,
     listar_reservas_para_administracao,
 )
+
+# campos que a tela administrativa carrega entre a consulta e as acoes
+FILTROS_RESERVAS = ("data", "quadra", "status")
 
 
 def horarios(request, quadra_id):
@@ -91,6 +99,41 @@ def gerenciar(request):
         # os filtros viajam junto com as acoes para a tela voltar com a mesma consulta
         "filtros_aplicados": request.GET.urlencode(),
     })
+
+
+@login_required
+@require_POST
+def alterar_status(request, pk):
+    """aplica o novo status pedido pelo administrador e volta para a consulta filtrada."""
+    bloqueio = exigir_administrador(request)
+    if bloqueio:
+        return bloqueio
+
+    reserva = get_object_or_404(Reserva.objects.select_related("quadra", "usuario"), pk=pk)
+    form = AlterarStatusReservaForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, form.errors["status"][0])
+    else:
+        try:
+            alterar_status_reserva(reserva, request.user, form.cleaned_data["status"])
+        except ValidationError as erro:
+            messages.error(request, erro.messages[0])
+        else:
+            messages.success(
+                request,
+                f"Reserva de {reserva.usuario.nome} ({reserva.quadra.nome}, {reserva.data:%d/%m/%Y}, "
+                f"às {reserva.hora_inicio:%H:%M}) agora está {reserva.get_status_display().lower()}.",
+            )
+
+    return redirect(url_da_consulta(request.POST.get("filtros_aplicados", "")))
+
+
+def url_da_consulta(filtros_aplicados: str) -> str:
+    """monta a URL da consulta administrativa preservando so os filtros conhecidos."""
+    enviados = QueryDict(filtros_aplicados)
+    filtros = {campo: enviados[campo] for campo in FILTROS_RESERVAS if enviados.get(campo)}
+    url = reverse("reservas:gerenciar")
+    return f"{url}?{urlencode(filtros)}" if filtros else url
 
 
 @login_required

@@ -203,3 +203,49 @@ def cancelar_reserva(reserva: Reserva, usuario, agora: datetime.datetime | None 
     reserva.status = Reserva.CANCELADA
     reserva.save(update_fields=["status"])
     return reserva
+
+
+def confirmar_reserva(reserva: Reserva, usuario, agora: datetime.datetime | None = None) -> Reserva:
+    """Reconfirma uma reserva cancelada, desde que o horário continue livre."""
+    if not usuario.is_staff:
+        raise PermissionDenied
+
+    if reserva.status == Reserva.CONFIRMADA:
+        raise ValidationError("Essa reserva já está confirmada.")
+
+    agora = agora or timezone.localtime()
+    indisponivel = "O horário dessa reserva não está mais disponível. Não é possível confirmá-la de novo."
+
+    # a própria reserva fica de fora da busca para o período dela não contar como ocupado
+    horarios = listar_horarios_disponiveis(reserva.quadra, reserva.data, agora, ignorar_reserva_id=reserva.pk)
+    if Horario(reserva.hora_inicio, reserva.hora_fim) not in horarios:
+        raise ValidationError(indisponivel)
+
+    try:
+        with transaction.atomic():
+            atualizadas = Reserva.objects.filter(pk=reserva.pk, status=Reserva.CANCELADA).update(status=Reserva.CONFIRMADA)
+    except IntegrityError:
+        # outra pessoa reservou o mesmo horário entre a verificação e o registro
+        raise ValidationError(indisponivel) from None
+
+    if not atualizadas:
+        raise ValidationError("A reserva mudou desde a consulta. Atualize os dados e tente novamente.")
+
+    reserva.status = Reserva.CONFIRMADA
+    return reserva
+
+
+def alterar_status_reserva(reserva: Reserva, usuario, status: str, agora: datetime.datetime | None = None) -> Reserva:
+    """Aplica o status pedido pelo administrador reusando as regras de cada operação."""
+    if not usuario.is_staff:
+        raise PermissionDenied
+
+    rotulos = dict(Reserva.STATUS)
+    if status not in rotulos:
+        raise ValidationError("Informe um status válido.")
+    if status == reserva.status:
+        raise ValidationError(f"Essa reserva já está {rotulos[status].lower()}.")
+
+    if status == Reserva.CANCELADA:
+        return cancelar_reserva(reserva, usuario, agora)
+    return confirmar_reserva(reserva, usuario, agora)

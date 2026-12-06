@@ -78,3 +78,12 @@ class FiltroReservasForm(forms.Form):
         if not self.is_valid():
             return {}
         return {campo: valor for campo, valor in self.cleaned_data.items() if valor}
+
+
+class AlterarStatusReservaForm(forms.Form):
+    """valida o status enviado pelas acoes administrativas da reserva."""
+
+    status = forms.ChoiceField(
+        choices=Reserva.STATUS,
+        error_messages={"required": "Escolha um status.", "invalid_choice": "Informe um status válido."},
+    )
