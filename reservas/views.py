@@ -10,8 +10,14 @@ from django.utils.crypto import constant_time_compare
 from django.views.decorators.http import require_POST, require_http_methods
 
 from quadras.models import Quadra
+from quadras.views import exigir_administrador
 
-from .forms import AlterarReservaForm, ConsultaHorariosForm, ReservaForm
+from .forms import (
+    AlterarReservaForm,
+    ConsultaHorariosForm,
+    FiltroReservasForm,
+    ReservaForm,
+)
 from .models import Reserva
 from .services import (
     alterar_reserva,
@@ -19,6 +25,7 @@ from .services import (
     criar_reserva,
     listar_horarios_disponiveis,
     listar_reservas_do_usuario,
+    listar_reservas_para_administracao,
 )
 
 
@@ -66,6 +73,24 @@ def minhas(request):
     """lista as reservas do usuario logado, sem acesso as de outras contas."""
     # hoje vai pra tela pra mostrar o link de horarios so nas reservas canceladas que ainda nao passaram
     return render(request, "reservas/minhas.html", {"reservas": listar_reservas_do_usuario(request.user), "hoje": timezone.localdate()})
+
+
+@login_required
+def gerenciar(request):
+    """lista as reservas de todos os usuarios para o administrador, com os filtros aplicados."""
+    bloqueio = exigir_administrador(request)
+    if bloqueio:
+        return bloqueio
+
+    filtros = FiltroReservasForm(request.GET)
+    return render(request, "reservas/minhas.html", {
+        "reservas": listar_reservas_para_administracao(**filtros.filtros()),
+        "hoje": timezone.localdate(),
+        "gerenciando": True,
+        "filtros": filtros,
+        # os filtros viajam junto com as acoes para a tela voltar com a mesma consulta
+        "filtros_aplicados": request.GET.urlencode(),
+    })
 
 
 @login_required

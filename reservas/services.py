@@ -107,6 +107,24 @@ def criar_reserva(usuario, quadra: Quadra, data: datetime.date, inicio: datetime
         raise erro from None
 
 
+def listar_reservas_para_administracao(
+    *,
+    data: datetime.date | None = None,
+    quadra: Quadra | None = None,
+    status: str | None = None,
+) -> QuerySet[Reserva]:
+    """Reservas de todos os usuarios, com os filtros de data, quadra e status combinaveis."""
+    # usuario e quadra ja vem juntos para a tela nao fazer uma consulta por reserva
+    reservas = Reserva.objects.select_related("quadra", "usuario").order_by("-data", "-hora_inicio")
+    if data is not None:
+        reservas = reservas.filter(data=data)
+    if quadra is not None:
+        reservas = reservas.filter(quadra=quadra)
+    if status:
+        reservas = reservas.filter(status=status)
+    return reservas
+
+
 def listar_reservas_do_usuario(usuario) -> QuerySet[Reserva]:
     """retorna as reservas da propria conta, da mais recente para a mais antiga, com o status atual."""
     # a quadra ja vem junto para a tela nao fazer uma consulta por reserva

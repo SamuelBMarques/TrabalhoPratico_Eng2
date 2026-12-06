@@ -4,6 +4,10 @@ import datetime
 from django import forms
 from django.utils import timezone
 
+from quadras.models import Quadra
+
+from .models import Reserva
+
 
 class ConsultaHorariosForm(forms.Form):
     """valida a data escolhida na consulta de horarios."""
@@ -45,3 +49,32 @@ class AlterarReservaForm(forms.Form):
             for horario in horarios
         ]
         self.fields["hora_inicio"].choices = [("", "Selecione um horário"), *opcoes]
+
+
+class FiltroReservasForm(forms.Form):
+    """valida os filtros da consulta administrativa, todos opcionais e combinaveis."""
+
+    data = forms.DateField(
+        label="Data",
+        required=False,
+        widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+        error_messages={"invalid": "Informe uma data válida."},
+    )
+    quadra = forms.ModelChoiceField(
+        label="Quadra",
+        required=False,
+        queryset=Quadra.objects.all(),
+        empty_label="Todas as quadras",
+    )
+    status = forms.ChoiceField(
+        label="Status",
+        required=False,
+        choices=[("", "Todos os status"), *Reserva.STATUS],
+        error_messages={"invalid_choice": "Informe um status válido."},
+    )
+
+    def filtros(self) -> dict:
+        """so os filtros preenchidos, prontos para a consulta administrativa."""
+        if not self.is_valid():
+            return {}
+        return {campo: valor for campo, valor in self.cleaned_data.items() if valor}
