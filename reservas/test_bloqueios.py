@@ -11,6 +11,7 @@ from django.utils import timezone
 from quadras.services import cadastrar_quadra
 from .models import Bloqueio, Notificacao, Reserva
 from .services import ReservasConflitantes, cadastrar_bloqueio, listar_bloqueios, remover_bloqueio, versoes_das_reservas
+from .services import Horario, alterar_reserva, criar_reserva, listar_horarios_disponiveis
 
 
 class BloqueiosTests(TestCase):
@@ -131,3 +132,33 @@ class BloqueiosTests(TestCase):
         reserva.refresh_from_db()
         self.assertEqual(reserva.status, Reserva.CONFIRMADA)
         self.assertFalse(Notificacao.objects.exists())
+
+    def test_bloqueio_parcial_remove_horarios_e_remocao_libera(self):
+        bloqueio = self.cadastrar(inicio=time(10,30), fim=time(11,30))
+        horarios = listar_horarios_disponiveis(self.quadra, self.data)
+        self.assertNotIn(Horario(time(10), time(11)), horarios)
+        self.assertNotIn(Horario(time(11), time(12)), horarios)
+        self.assertIn(Horario(time(9), time(10)), horarios)
+        remover_bloqueio(bloqueio, self.admin)
+        self.assertIn(Horario(time(10), time(11)), listar_horarios_disponiveis(self.quadra, self.data))
+
+    def test_reserva_revalida_bloqueio_criado_apos_a_consulta(self):
+        self.assertIn(Horario(time(10), time(11)), listar_horarios_disponiveis(self.quadra, self.data))
+        self.cadastrar()
+        with self.assertRaises(ValidationError):
+            criar_reserva(self.usuario, self.quadra, self.data, time(10))
+        self.assertFalse(Reserva.objects.exists())
+        self.assertFalse(Notificacao.objects.exists())
+
+    def test_alteracao_para_periodo_bloqueado_preserva_reserva(self):
+        reserva = self.reservar(inicio=time(8), fim=time(9))
+        self.cadastrar()
+        with self.assertRaises(ValidationError):
+            alterar_reserva(reserva, self.usuario, self.data, time(10))
+        reserva.refresh_from_db()
+        self.assertEqual(reserva.hora_inicio, time(8))
+
+    def test_bloqueio_confirmado_mantem_periodo_indisponivel_apos_cancelar(self):
+        reserva = self.reservar()
+        self.cadastrar(cancelar_conflitantes=True, reservas_confirmadas=versoes_das_reservas([reserva]))
+        self.assertNotIn(Horario(time(10), time(11)), listar_horarios_disponiveis(self.quadra, self.data))

@@ -4,7 +4,7 @@ from typing import NamedTuple
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Q, QuerySet
+from django.db.models import F, Q, QuerySet
 from django.utils import timezone
 
 from quadras.models import HorarioFuncionamento, Quadra
@@ -92,11 +92,20 @@ def horario_esta_disponivel(quadra: Quadra, data: datetime.date, inicio: datetim
     return Horario(inicio, fim) in listar_horarios_disponiveis(quadra, data)
 
 
+def serializar_operacoes_da_quadra(quadra):
+    # Atualizacao neutra adquire o bloqueio de escrita tambem no SQLite.
+    # Deve ser chamada dentro da transacao, antes de consultar disponibilidade.
+    Quadra.objects.filter(pk=quadra.pk).update(ativa=F("ativa"))
+    quadra.refresh_from_db()
+
+
+@transaction.atomic
 def criar_reserva(usuario, quadra: Quadra, data: datetime.date, inicio: datetime.time) -> Reserva:
     """valida a disponibilidade e registra a reserva do usuario."""
     fim = (datetime.datetime.combine(data, inicio) + DURACAO_HORARIO).time()
     erro = ValidationError("Esse horário não está mais disponível. Escolha outro.")
 
+    serializar_operacoes_da_quadra(quadra)
     if not horario_esta_disponivel(quadra, data, inicio, fim):
         raise erro
 
@@ -132,6 +141,7 @@ def listar_historico_do_usuario(usuario, *, data=None, quadra=None, status="", a
     return reservas.order_by("-data", "-hora_inicio", "-pk")
 
 
+@transaction.atomic
 def alterar_reserva(
     reserva: Reserva,
     usuario,
@@ -155,6 +165,7 @@ def alterar_reserva(
     if not isinstance(inicio, datetime.time):
         raise ValidationError("Informe um horário válido.")
 
+    serializar_operacoes_da_quadra(reserva.quadra)
     horarios = listar_horarios_disponiveis(reserva.quadra, data, agora, ignorar_reserva_id=reserva.pk)
     horario = next((horario for horario in horarios if horario.inicio == inicio), None)
     if horario is None:
@@ -263,6 +274,7 @@ class ReservasConflitantes(ValidationError):
 @transaction.atomic
 def cadastrar_bloqueio(usuario, quadra, data, inicio, fim, motivo="", *, cancelar_conflitantes=False, reservas_confirmadas=None):
     exigir_administrador_de_reservas(usuario)
+    serializar_operacoes_da_quadra(quadra)
     bloqueio = Bloqueio(quadra=quadra, data=data, hora_inicio=inicio, hora_fim=fim, motivo=motivo.strip())
     bloqueio.full_clean()
     agora = timezone.localtime()
@@ -286,6 +298,8 @@ def cadastrar_bloqueio(usuario, quadra, data, inicio, fim, motivo="", *, cancela
     return bloqueio
 
 
+@transaction.atomic
 def remover_bloqueio(bloqueio, usuario):
     exigir_administrador_de_reservas(usuario)
+    serializar_operacoes_da_quadra(bloqueio.quadra)
     bloqueio.delete()
