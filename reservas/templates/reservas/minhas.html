@@ -4,7 +4,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Minhas reservas | Reserva de Quadras</title>
+    <title>{% if gerenciando %}Gerenciar reservas{% else %}Minhas reservas{% endif %} | Reserva de Quadras</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap">
@@ -15,9 +15,15 @@
 <body>
     <header class="topo" style="--foto: url('{% static 'quadras/img/quadra-futsal.webp' %}')">
         <div class="topo-conteudo">
-            <a class="voltar" href="{% url 'quadras:lista' %}">← Todas as quadras</a>
-            <h1>Minhas reservas</h1>
-            <p class="topo-texto">Acompanhe seus agendamentos e a situação de cada um.</p>
+            {% if gerenciando %}
+                <a class="voltar" href="{% url 'quadras:gerenciar' %}">← Gerenciar quadras</a>
+                <h1>Gerenciar reservas</h1>
+                <p class="topo-texto">Acompanhe as reservas de todos os usuários e mantenha a ocupação das quadras em dia.</p>
+            {% else %}
+                <a class="voltar" href="{% url 'quadras:lista' %}">← Todas as quadras</a>
+                <h1>Minhas reservas</h1>
+                <p class="topo-texto">Acompanhe seus agendamentos e a situação de cada um.</p>
+            {% endif %}
         </div>
     </header>
 
@@ -28,9 +34,39 @@
             <button type="submit" class="link-sair">Sair</button>
         </form>
 
+        {% if user.is_staff %}
+            <nav class="acoes-gerenciamento" aria-label="Gerenciamento de reservas">
+                {% if gerenciando %}
+                    <a class="botao-secundario" href="{% url 'reservas:minhas' %}">Minhas reservas</a>
+                {% else %}
+                    <a class="botao-secundario" href="{% url 'reservas:gerenciar' %}">Gerenciar reservas</a>
+                {% endif %}
+            </nav>
+        {% endif %}
+
         {% for message in messages %}
             <div class="aviso {% if message.tags == 'error' %}aviso-erro{% else %}aviso-sucesso{% endif %}" role="status"><p>{{ message }}</p></div>
         {% endfor %}
+
+        {% if gerenciando %}
+            <form class="filtros" method="get" novalidate>
+                {% for campo in filtros %}
+                    <div class="campo">
+                        <label for="{{ campo.id_for_label }}">{{ campo.label }}</label>
+                        {{ campo }}
+                        {% for erro in campo.errors %}
+                            <p class="erro" role="alert">{{ erro }}</p>
+                        {% endfor %}
+                    </div>
+                {% endfor %}
+                <div class="filtros-acoes">
+                    <button type="submit" class="botao-secundario">Filtrar</button>
+                    {% if filtros_aplicados %}
+                        <a class="limpar-filtros" href="{% url 'reservas:gerenciar' %}">Limpar filtros</a>
+                    {% endif %}
+                </div>
+            </form>
+        {% endif %}
 
         {% if reservas %}
             <ul class="lista-reservas">
@@ -39,10 +75,30 @@
                         <div class="reserva-dados">
                             <h2>{{ reserva.quadra.nome }}</h2>
                             <p>{{ reserva.data|date:"d/m/Y" }} · {{ reserva.hora_inicio|time:"H:i" }} às {{ reserva.hora_fim|time:"H:i" }}</p>
+                            {% if gerenciando %}
+                                <p class="reserva-usuario">{{ reserva.usuario.nome }} · {{ reserva.usuario.email }}</p>
+                            {% endif %}
                         </div>
                         <div class="reserva-acoes">
                             <span class="etiqueta {% if reserva.status == 'confirmada' %}etiqueta-ativa{% else %}etiqueta-inativa{% endif %}">{{ reserva.get_status_display }}</span>
-                            {% if reserva.pode_cancelar %}
+                            {% if gerenciando %}
+                                {% if reserva.pode_cancelar %}
+                                    <a class="botao-secundario" href="{% url 'reservas:editar' reserva.pk %}" aria-label="Alterar reserva de {{ reserva.usuario.nome }} na {{ reserva.quadra.nome }} em {{ reserva.data|date:'d/m/Y' }} às {{ reserva.hora_inicio|time:'H:i' }}">Alterar</a>
+                                    <form method="post" action="{% url 'reservas:alterar_status' reserva.pk %}" onsubmit="return confirm('Cancelar a reserva de {{ reserva.usuario.nome|escapejs }} na {{ reserva.quadra.nome|escapejs }} em {{ reserva.data|date:"d/m/Y" }} às {{ reserva.hora_inicio|time:"H:i" }}?');">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="status" value="cancelada">
+                                        <input type="hidden" name="filtros_aplicados" value="{{ filtros_aplicados }}">
+                                        <button type="submit" class="botao-perigo" aria-label="Cancelar reserva de {{ reserva.usuario.nome }} na {{ reserva.quadra.nome }} em {{ reserva.data|date:'d/m/Y' }} às {{ reserva.hora_inicio|time:'H:i' }}">Cancelar</button>
+                                    </form>
+                                {% elif reserva.pode_confirmar %}
+                                    <form method="post" action="{% url 'reservas:alterar_status' reserva.pk %}">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="status" value="confirmada">
+                                        <input type="hidden" name="filtros_aplicados" value="{{ filtros_aplicados }}">
+                                        <button type="submit" class="botao-secundario" aria-label="Confirmar de novo a reserva de {{ reserva.usuario.nome }} na {{ reserva.quadra.nome }} em {{ reserva.data|date:'d/m/Y' }} às {{ reserva.hora_inicio|time:'H:i' }}">Confirmar</button>
+                                    </form>
+                                {% endif %}
+                            {% elif reserva.pode_cancelar %}
                                 <a class="botao-secundario" href="{% url 'reservas:editar' reserva.pk %}" aria-label="Alterar reserva da {{ reserva.quadra.nome }} em {{ reserva.data|date:'d/m/Y' }} às {{ reserva.hora_inicio|time:'H:i' }}">Alterar</a>
                                 <form method="post" action="{% url 'reservas:cancelar' reserva.pk %}" onsubmit="return confirm('Cancelar a reserva da {{ reserva.quadra.nome|escapejs }} em {{ reserva.data|date:"d/m/Y" }} às {{ reserva.hora_inicio|time:"H:i" }}?');">
                                     {% csrf_token %}
@@ -55,6 +111,16 @@
                     </li>
                 {% endfor %}
             </ul>
+        {% elif gerenciando %}
+            <div class="vazio">
+                <h2>Nenhuma reserva encontrada</h2>
+                {% if filtros_aplicados %}
+                    <p>Nenhuma reserva corresponde aos filtros escolhidos. Ajuste a data, a quadra ou o status.</p>
+                    <a class="botao-secundario" href="{% url 'reservas:gerenciar' %}">Limpar filtros</a>
+                {% else %}
+                    <p>Assim que os usuários reservarem horários, as reservas aparecem aqui.</p>
+                {% endif %}
+            </div>
         {% else %}
             <div class="vazio">
                 <h2>Você ainda não tem reservas</h2>

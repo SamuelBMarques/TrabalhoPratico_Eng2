@@ -30,6 +30,7 @@
             <nav class="acoes-gerenciamento" aria-label="Gerenciamento de quadras">
                 {% if gerenciando %}
                     <a class="botao-secundario" href="{% url 'quadras:cadastro' %}">Cadastrar quadra</a>
+                    <a class="botao-secundario" href="{% url 'reservas:gerenciar' %}">Gerenciar reservas</a>
                     <a href="{% url 'quadras:lista' %}">Ver catálogo de quadras</a>
                 {% else %}
                     <a class="botao-secundario" href="{% url 'quadras:gerenciar' %}">Gerenciar quadras</a>

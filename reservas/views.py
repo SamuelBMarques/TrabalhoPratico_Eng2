@@ -142,9 +142,11 @@ def editar(request, pk):
     reserva = get_object_or_404(Reserva.objects.select_related("quadra"), pk=pk)
     if reserva.usuario_id != request.user.pk and not request.user.is_staff:
         raise PermissionDenied
+    # o administrador mexendo na reserva de outra pessoa volta para a consulta administrativa
+    destino = "reservas:minhas" if reserva.usuario_id == request.user.pk else "reservas:gerenciar"
     if not reserva.pode_cancelar:
         messages.error(request, "Só é possível alterar reservas confirmadas que ainda não começaram.")
-        return redirect("reservas:minhas")
+        return redirect(destino)
 
     salvando = request.method == "POST"
     # Vincula o formulário ao período que o usuário viu antes de editar.
@@ -180,7 +182,7 @@ def editar(request, pk):
                 f"Reserva alterada: {reserva.quadra.nome}, {reserva.data:%d/%m/%Y}, "
                 f"das {reserva.hora_inicio:%H:%M} às {reserva.hora_fim:%H:%M}.",
             )
-            return redirect("reservas:minhas")
+            return redirect(destino)
 
     return render(request, "reservas/editar.html", {
         "reserva": reserva, "consulta": consulta, "form": form, "data": data, "horarios": horarios,
