@@ -238,3 +238,26 @@ def marcar_notificacao_como_lida(notificacao: Notificacao, usuario):
     if notificacao.usuario_id != usuario.pk:
         raise PermissionDenied
     Notificacao.objects.filter(pk=notificacao.pk, usuario=usuario, lida=False).update(lida=True)
+
+
+def exigir_administrador_de_reservas(usuario):
+    if not usuario.is_authenticated or not usuario.is_staff:
+        raise PermissionDenied
+
+
+def listar_bloqueios(usuario):
+    exigir_administrador_de_reservas(usuario)
+    return Bloqueio.objects.select_related("quadra").order_by("-data", "hora_inicio", "pk")
+
+
+def cadastrar_bloqueio(usuario, quadra, data, inicio, fim, motivo=""):
+    exigir_administrador_de_reservas(usuario)
+    bloqueio = Bloqueio(quadra=quadra, data=data, hora_inicio=inicio, hora_fim=fim, motivo=motivo.strip())
+    bloqueio.full_clean()
+    bloqueio.save()
+    return bloqueio
+
+
+def remover_bloqueio(bloqueio, usuario):
+    exigir_administrador_de_reservas(usuario)
+    bloqueio.delete()
