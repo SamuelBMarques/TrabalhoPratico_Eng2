@@ -1,0 +1,46 @@
+{% load static %}
+<!doctype html>
+<html lang="pt-br">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Histórico de reservas | Reserva de Quadras</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap">
+    <link rel="stylesheet" href="{% static 'quadras/cadastro.css' %}">
+    <link rel="stylesheet" href="{% static 'quadras/lista.css' %}">
+    <link rel="stylesheet" href="{% static 'reservas/minhas.css' %}">
+</head>
+<body>
+    <header class="topo" style="--foto: url('{% static 'quadras/img/quadra-futsal.webp' %}')">
+        <div class="topo-conteudo">
+            <a class="voltar" href="{% url 'reservas:minhas' %}">← Minhas reservas</a>
+            <h1>Histórico de reservas</h1>
+            <p class="topo-texto">Consulte seus agendamentos encerrados e cancelados.</p>
+        </div>
+    </header>
+    <main class="catalogo">
+        <form method="get" class="filtros-historico">
+            {{ form.as_p }}
+            <button type="submit" class="botao-secundario">Filtrar</button>
+            <a class="botao-secundario" href="{% url 'reservas:historico' %}">Limpar filtros</a>
+        </form>
+        {% if reservas %}
+            <ul class="lista-reservas">
+                {% for reserva in reservas %}
+                    <li class="reserva{% if reserva.status == 'cancelada' %} reserva-cancelada{% endif %}">
+                        <div class="reserva-dados">
+                            <h2>{{ reserva.quadra.nome }}</h2>
+                            <p>{{ reserva.data|date:"d/m/Y" }} · {{ reserva.hora_inicio|time:"H:i" }} às {{ reserva.hora_fim|time:"H:i" }}</p>
+                        </div>
+                        <span class="etiqueta {% if reserva.status == 'cancelada' %}etiqueta-inativa{% else %}etiqueta-ativa{% endif %}">{% if reserva.status == 'cancelada' %}Cancelada{% else %}Concluída{% endif %}</span>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% elif not form.errors %}
+            <div class="vazio"><h2>Nenhuma reserva no histórico</h2><p>Não há reservas encerradas ou canceladas para os filtros informados.</p></div>
+        {% endif %}
+    </main>
+</body>
+</html>

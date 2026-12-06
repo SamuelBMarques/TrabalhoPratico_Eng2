@@ -4,7 +4,7 @@ from typing import NamedTuple
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 
 from quadras.models import HorarioFuncionamento, Quadra
@@ -111,6 +111,22 @@ def listar_reservas_do_usuario(usuario) -> QuerySet[Reserva]:
     """retorna as reservas da propria conta, da mais recente para a mais antiga, com o status atual."""
     # a quadra ja vem junto para a tela nao fazer uma consulta por reserva
     return Reserva.objects.filter(usuario=usuario).select_related("quadra").order_by("-data", "-hora_inicio")
+
+
+def listar_historico_do_usuario(usuario, *, data=None, quadra=None, status="", agora=None):
+    """Consulta somente reservas encerradas ou canceladas da propria conta."""
+    agora = agora or timezone.localtime()
+    encerradas = Q(data__lt=agora.date()) | Q(data=agora.date(), hora_fim__lte=agora.time())
+    reservas = listar_reservas_do_usuario(usuario).filter(Q(status=Reserva.CANCELADA) | encerradas)
+    if data:
+        reservas = reservas.filter(data=data)
+    if quadra:
+        reservas = reservas.filter(quadra=quadra)
+    if status == "concluida":
+        reservas = reservas.filter(encerradas, status=Reserva.CONFIRMADA)
+    elif status:
+        reservas = reservas.filter(status=status)
+    return reservas.order_by("-data", "-hora_inicio", "-pk")
 
 
 def alterar_reserva(
