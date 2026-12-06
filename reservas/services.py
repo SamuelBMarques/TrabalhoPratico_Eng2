@@ -1,9 +1,9 @@
-"""servicos relacionados a consulta de horarios disponiveis, a criacao e ao cancelamento de reservas."""
+"""Serviços de disponibilidade, criação, alteração e cancelamento de reservas."""
 import datetime
 from typing import NamedTuple
 
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
@@ -50,16 +50,24 @@ def gerar_horarios_de_funcionamento(quadra: Quadra, data: datetime.date) -> list
     return horarios
 
 
-def buscar_periodos_ocupados(quadra: Quadra, data: datetime.date) -> list[Horario]:
+def buscar_periodos_ocupados(quadra: Quadra, data: datetime.date, *, ignorar_reserva_id: int | None = None) -> list[Horario]:
     """junta as reservas confirmadas e os bloqueios da quadra na data."""
     # reserva cancelada nao entra aqui, entao o horario dela volta a ficar livre na hora
     reservas = Reserva.objects.filter(quadra=quadra, data=data, status=Reserva.CONFIRMADA)
+    if ignorar_reserva_id is not None:
+        reservas = reservas.exclude(pk=ignorar_reserva_id)
     bloqueios = Bloqueio.objects.filter(quadra=quadra, data=data)
     periodos = list(reservas.values_list("hora_inicio", "hora_fim")) + list(bloqueios.values_list("hora_inicio", "hora_fim"))
     return [Horario(inicio, fim) for inicio, fim in periodos]
 
 
-def listar_horarios_disponiveis(quadra: Quadra, data: datetime.date, agora: datetime.datetime | None = None) -> list[Horario]:
+def listar_horarios_disponiveis(
+    quadra: Quadra,
+    data: datetime.date,
+    agora: datetime.datetime | None = None,
+    *,
+    ignorar_reserva_id: int | None = None,
+) -> list[Horario]:
     """retorna os horarios livres da quadra na data, sem os que ja passaram."""
     if not quadra.ativa:
         return []
@@ -72,7 +80,7 @@ def listar_horarios_disponiveis(quadra: Quadra, data: datetime.date, agora: date
     if data == agora.date():
         horarios = [horario for horario in horarios if horario.inicio > agora.time()]
 
-    ocupados = buscar_periodos_ocupados(quadra, data)
+    ocupados = buscar_periodos_ocupados(quadra, data, ignorar_reserva_id=ignorar_reserva_id)
     return [
         horario for horario in horarios
         if not any(horario.inicio < ocupado.fim and ocupado.inicio < horario.fim for ocupado in ocupados)
@@ -103,6 +111,56 @@ def listar_reservas_do_usuario(usuario) -> QuerySet[Reserva]:
     """retorna as reservas da propria conta, da mais recente para a mais antiga, com o status atual."""
     # a quadra ja vem junto para a tela nao fazer uma consulta por reserva
     return Reserva.objects.filter(usuario=usuario).select_related("quadra").order_by("-data", "-hora_inicio")
+
+
+def alterar_reserva(
+    reserva: Reserva,
+    usuario,
+    data: datetime.date,
+    inicio: datetime.time,
+    agora: datetime.datetime | None = None,
+) -> Reserva:
+    """Altera o período de uma reserva confirmada na mesma quadra."""
+    if reserva.usuario_id != usuario.pk and not usuario.is_staff:
+        raise PermissionDenied
+    if reserva.status != Reserva.CONFIRMADA:
+        raise ValidationError("Só é possível alterar reservas confirmadas.")
+
+    agora = agora or timezone.localtime()
+    inicio_original = timezone.make_aware(datetime.datetime.combine(reserva.data, reserva.hora_inicio))
+    if inicio_original <= agora:
+        raise ValidationError("Não é possível alterar uma reserva que já começou ou já passou.")
+
+    if not isinstance(data, datetime.date) or isinstance(data, datetime.datetime):
+        raise ValidationError("Informe uma data válida.")
+    if not isinstance(inicio, datetime.time):
+        raise ValidationError("Informe um horário válido.")
+
+    horarios = listar_horarios_disponiveis(reserva.quadra, data, agora, ignorar_reserva_id=reserva.pk)
+    horario = next((horario for horario in horarios if horario.inicio == inicio), None)
+    if horario is None:
+        raise ValidationError("Esse horário não está mais disponível. Escolha outro.")
+
+    # Evita sobrescrever um cancelamento ou uma alteração feita após a leitura da reserva.
+    try:
+        with transaction.atomic():
+            atualizadas = Reserva.objects.filter(
+                pk=reserva.pk,
+                status=Reserva.CONFIRMADA,
+                data=reserva.data,
+                hora_inicio=reserva.hora_inicio,
+                hora_fim=reserva.hora_fim,
+            ).update(data=data, hora_inicio=horario.inicio, hora_fim=horario.fim)
+    except IntegrityError:
+        raise ValidationError("Esse horário não está mais disponível. Escolha outro.") from None
+
+    if not atualizadas:
+        raise ValidationError("A reserva mudou desde a consulta. Atualize os dados e tente novamente.")
+
+    reserva.data = data
+    reserva.hora_inicio = horario.inicio
+    reserva.hora_fim = horario.fim
+    return reserva
 
 
 """funcao que cancela uma reserva, conferindo dono, status e se ainda nao comecou"""
