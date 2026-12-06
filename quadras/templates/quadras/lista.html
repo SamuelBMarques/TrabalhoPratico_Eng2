@@ -29,6 +29,7 @@
         {% endif %}
         {% if request.user.is_staff %}
             <nav class="acoes-gerenciamento" aria-label="Gerenciamento de quadras">
+                <a class="botao-secundario" href="{% url 'reservas:bloqueios' %}">Gerenciar bloqueios</a>
                 {% if gerenciando %}
                     <a class="botao-secundario" href="{% url 'quadras:cadastro' %}">Cadastrar quadra</a>
                     <a href="{% url 'quadras:lista' %}">Ver catálogo de quadras</a>

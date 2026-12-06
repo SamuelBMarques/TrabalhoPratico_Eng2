@@ -5,7 +5,19 @@ from django import forms
 from django.utils import timezone
 
 from quadras.models import Quadra
-from .models import Reserva
+from .models import Bloqueio, Reserva
+
+
+class BloqueioForm(forms.ModelForm):
+    class Meta:
+        model = Bloqueio
+        fields = ["quadra", "data", "hora_inicio", "hora_fim", "motivo"]
+        labels = {"quadra": "Quadra", "data": "Data", "hora_inicio": "Início", "hora_fim": "Fim", "motivo": "Motivo (opcional)"}
+        widgets = {
+            "data": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+            "hora_inicio": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
+            "hora_fim": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
+        }
 
 
 class FiltroHistoricoForm(forms.Form):
