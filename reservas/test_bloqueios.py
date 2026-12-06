@@ -9,8 +9,8 @@ from django.test import TestCase
 from django.utils import timezone
 
 from quadras.services import cadastrar_quadra
-from .models import Bloqueio, Reserva
-from .services import cadastrar_bloqueio, listar_bloqueios, remover_bloqueio
+from .models import Bloqueio, Notificacao, Reserva
+from .services import ReservasConflitantes, cadastrar_bloqueio, listar_bloqueios, remover_bloqueio, versoes_das_reservas
 
 
 class BloqueiosTests(TestCase):
@@ -60,3 +60,74 @@ class BloqueiosTests(TestCase):
             with self.subTest(dados=dados), self.assertRaises(ValidationError):
                 self.cadastrar(**dados)
         self.assertFalse(Bloqueio.objects.exists())
+
+    def reservar(self, inicio=time(10), fim=time(11), **kwargs):
+        return Reserva.objects.create(usuario=self.usuario, quadra=self.quadra, data=self.data, hora_inicio=inicio, hora_fim=fim, **kwargs)
+
+    def test_recusa_passado_e_inicio_exato_do_momento_atual(self):
+        for data in [date(2030, 1, 5), date(2030, 1, 6)]:
+            with self.subTest(data=data), self.assertRaises(ValidationError):
+                self.cadastrar(data=data)
+
+    def test_conflitos_parciais_contidos_e_duplicados(self):
+        self.cadastrar(inicio=time(10), fim=time(12))
+        for inicio, fim in [(time(10), time(12)), (time(9), time(11)), (time(11), time(13)), (time(10,30), time(11)), (time(9), time(13))]:
+            with self.subTest(inicio=inicio, fim=fim), self.assertRaises(ValidationError):
+                self.cadastrar(inicio=inicio, fim=fim)
+        self.cadastrar(inicio=time(9), fim=time(10))
+        self.cadastrar(inicio=time(12), fim=time(13))
+        self.assertEqual(Bloqueio.objects.count(), 3)
+
+    def test_conflitos_sao_isolados_por_quadra_e_data(self):
+        self.cadastrar()
+        self.cadastrar(data=date(2030, 1, 8))
+        outra = cadastrar_quadra("Outra", "Volei", time(8), time(18), ["seg"])
+        self.cadastrar(quadra=outra)
+        self.assertEqual(Bloqueio.objects.count(), 3)
+
+    def test_informa_conflitos_sem_cancelar_silenciosamente(self):
+        reserva = self.reservar()
+        with self.assertRaises(ReservasConflitantes) as contexto:
+            self.cadastrar(inicio=time(10,30))
+        self.assertEqual(contexto.exception.reservas, [reserva])
+        reserva.refresh_from_db()
+        self.assertEqual(reserva.status, Reserva.CONFIRMADA)
+        self.assertFalse(Bloqueio.objects.exists())
+        self.assertFalse(Notificacao.objects.exists())
+
+    def test_confirmacao_explicita_cancela_e_notifica_titular(self):
+        reserva = self.reservar()
+        self.cadastrar(cancelar_conflitantes=True, reservas_confirmadas=versoes_das_reservas([reserva]))
+        reserva.refresh_from_db()
+        self.assertEqual(reserva.status, Reserva.CANCELADA)
+        self.assertEqual(Notificacao.objects.get().usuario, self.usuario)
+        self.assertEqual(Notificacao.objects.get().tipo, Notificacao.CANCELAMENTO)
+
+    def test_confirmacao_desatualizada_exige_nova_decisao(self):
+        primeira = self.reservar()
+        segunda = self.reservar(inicio=time(11), fim=time(12))
+        with self.assertRaises(ReservasConflitantes):
+            self.cadastrar(fim=time(12), cancelar_conflitantes=True, reservas_confirmadas=versoes_das_reservas([primeira]))
+        self.assertEqual(Reserva.objects.filter(status=Reserva.CONFIRMADA).count(), 2)
+        self.assertFalse(Bloqueio.objects.exists())
+
+    def test_reserva_iniciada_nao_pode_ser_cancelada_pelo_bloqueio(self):
+        self.reservar(inicio=time(9), fim=time(11))
+        with patch("django.utils.timezone.now", return_value=timezone.make_aware(datetime(2030, 1, 7, 10))):
+            with self.assertRaisesMessage(ValidationError, "já iniciada"):
+                self.cadastrar(inicio=time(10,30), cancelar_conflitantes=True)
+        self.assertFalse(Bloqueio.objects.exists())
+
+    def test_reserva_cancelada_nao_impede_bloqueio(self):
+        self.reservar(status=Reserva.CANCELADA)
+        self.cadastrar()
+        self.assertEqual(Bloqueio.objects.count(), 1)
+
+    def test_falha_no_bloqueio_desfaz_cancelamento_e_notificacao(self):
+        reserva = self.reservar()
+        with patch.object(Bloqueio, "save", side_effect=RuntimeError("falha")):
+            with self.assertRaises(RuntimeError):
+                self.cadastrar(cancelar_conflitantes=True, reservas_confirmadas=versoes_das_reservas([reserva]))
+        reserva.refresh_from_db()
+        self.assertEqual(reserva.status, Reserva.CONFIRMADA)
+        self.assertFalse(Notificacao.objects.exists())

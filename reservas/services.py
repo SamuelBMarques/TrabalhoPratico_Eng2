@@ -250,10 +250,38 @@ def listar_bloqueios(usuario):
     return Bloqueio.objects.select_related("quadra").order_by("-data", "hora_inicio", "pk")
 
 
-def cadastrar_bloqueio(usuario, quadra, data, inicio, fim, motivo=""):
+def versoes_das_reservas(reservas):
+    return [[r.pk, r.data.isoformat(), r.hora_inicio.isoformat(), r.hora_fim.isoformat()] for r in reservas]
+
+
+class ReservasConflitantes(ValidationError):
+    def __init__(self, reservas):
+        self.reservas = reservas
+        super().__init__("Existem reservas nesse período. Confira os conflitos antes de confirmar o cancelamento e o bloqueio.")
+
+
+@transaction.atomic
+def cadastrar_bloqueio(usuario, quadra, data, inicio, fim, motivo="", *, cancelar_conflitantes=False, reservas_confirmadas=None):
     exigir_administrador_de_reservas(usuario)
     bloqueio = Bloqueio(quadra=quadra, data=data, hora_inicio=inicio, hora_fim=fim, motivo=motivo.strip())
     bloqueio.full_clean()
+    agora = timezone.localtime()
+    inicio_bloqueio = timezone.make_aware(datetime.datetime.combine(bloqueio.data, bloqueio.hora_inicio))
+    if inicio_bloqueio <= agora:
+        raise ValidationError({"data": "Escolha um período que ainda não começou."})
+    if Bloqueio.objects.filter(quadra=quadra, data=bloqueio.data, hora_inicio__lt=bloqueio.hora_fim, hora_fim__gt=bloqueio.hora_inicio).exists():
+        raise ValidationError({"hora_inicio": "Esse período conflita com outro bloqueio da quadra."})
+    conflitos = list(Reserva.objects.filter(
+        quadra=quadra, data=bloqueio.data, status=Reserva.CONFIRMADA,
+        hora_inicio__lt=bloqueio.hora_fim, hora_fim__gt=bloqueio.hora_inicio,
+    ).select_related("usuario", "quadra").order_by("pk"))
+    if any(timezone.make_aware(datetime.datetime.combine(r.data, r.hora_inicio)) <= agora for r in conflitos):
+        raise ValidationError("O bloqueio atinge uma reserva já iniciada. Escolha outro período.")
+    if conflitos:
+        if not cancelar_conflitantes or reservas_confirmadas != versoes_das_reservas(conflitos):
+            raise ReservasConflitantes(conflitos)
+        for reserva in conflitos:
+            cancelar_reserva(reserva, usuario, agora)
     bloqueio.save()
     return bloqueio
 
