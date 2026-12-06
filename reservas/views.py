@@ -12,7 +12,7 @@ from django.views.decorators.http import require_POST, require_http_methods
 from quadras.models import Quadra
 
 from .forms import AlterarReservaForm, ConsultaHorariosForm, FiltroHistoricoForm, ReservaForm
-from .models import Reserva
+from .models import Notificacao, Reserva
 from .services import (
     alterar_reserva,
     cancelar_reserva,
@@ -20,7 +20,27 @@ from .services import (
     listar_horarios_disponiveis,
     listar_reservas_do_usuario,
     listar_historico_do_usuario,
+    listar_notificacoes_do_usuario,
+    marcar_notificacao_como_lida,
 )
+
+
+@login_required
+@require_http_methods(["GET"])
+def notificacoes(request):
+    notificacoes = listar_notificacoes_do_usuario(request.user)
+    return render(request, "reservas/notificacoes.html", {
+        "notificacoes": notificacoes,
+        "nao_lidas": notificacoes.filter(lida=False).count(),
+    })
+
+
+@login_required
+@require_POST
+def ler_notificacao(request, pk):
+    notificacao = get_object_or_404(Notificacao, pk=pk, usuario=request.user)
+    marcar_notificacao_como_lida(notificacao, request.user)
+    return redirect("reservas:notificacoes")
 
 
 def horarios(request, quadra_id):

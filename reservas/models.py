@@ -46,6 +46,26 @@ class Reserva(models.Model):
         return inicio > timezone.localtime()
 
 
+class Notificacao(models.Model):
+    CONFIRMACAO = "confirmacao"
+    ALTERACAO = "alteracao"
+    CANCELAMENTO = "cancelamento"
+    TIPOS = [(CONFIRMACAO, "Confirmação"), (ALTERACAO, "Alteração"), (CANCELAMENTO, "Cancelamento")]
+
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notificacoes")
+    reserva = models.ForeignKey(Reserva, on_delete=models.CASCADE, related_name="notificacoes")
+    tipo = models.CharField(max_length=20, choices=TIPOS)
+    mensagem = models.TextField()
+    criada_em = models.DateTimeField(default=timezone.now)
+    lida = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-criada_em", "-pk"]
+
+    def __str__(self):
+        return self.mensagem
+
+
 class Bloqueio(models.Model):
     quadra = models.ForeignKey(Quadra, on_delete=models.CASCADE, related_name="bloqueios")
     data = models.DateField()
