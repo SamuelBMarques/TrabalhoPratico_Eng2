@@ -5,7 +5,7 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.test import TestCase
+from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
@@ -222,3 +222,72 @@ class BloqueiosTests(TestCase):
         resposta = self.client.post(reverse("reservas:bloqueios"), self.dados_formulario(hora_fim="09:00"))
         self.assertTrue(resposta.context["form"].errors)
         self.assertFalse(Bloqueio.objects.exists())
+
+    def test_login_obrigatorio_para_consulta_e_remocao(self):
+        bloqueio = self.cadastrar()
+        self.assertEqual(self.client.get(reverse("reservas:bloqueios")).status_code, 302)
+        self.assertEqual(self.client.post(reverse("reservas:excluir_bloqueio", args=[bloqueio.pk])).status_code, 302)
+        self.assertTrue(Bloqueio.objects.filter(pk=bloqueio.pk).exists())
+
+    def test_get_nao_remove_e_usuario_comum_nao_remove(self):
+        bloqueio = self.cadastrar()
+        url = reverse("reservas:excluir_bloqueio", args=[bloqueio.pk])
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(url).status_code, 405)
+        self.client.force_login(self.usuario)
+        self.assertEqual(self.client.post(url).status_code, 403)
+        self.assertTrue(Bloqueio.objects.filter(pk=bloqueio.pk).exists())
+
+    def test_csrf_obrigatorio_no_cadastro_e_remocao(self):
+        bloqueio = self.cadastrar()
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.admin)
+        self.assertEqual(client.post(reverse("reservas:bloqueios"), self.dados_formulario()).status_code, 403)
+        self.assertEqual(client.post(reverse("reservas:excluir_bloqueio", args=[bloqueio.pk])).status_code, 403)
+
+    def test_reserva_surgida_apos_aviso_exige_nova_confirmacao(self):
+        self.reservar()
+        self.client.force_login(self.admin)
+        url = reverse("reservas:bloqueios")
+        dados = self.dados_formulario(hora_fim="12:00")
+        resposta = self.client.post(url, dados)
+        self.reservar(inicio=time(11), fim=time(12))
+        dados.update(cancelar_conflitantes="sim", confirmacao=resposta.context["confirmacao"])
+        nova_resposta = self.client.post(url, dados)
+        self.assertEqual(len(nova_resposta.context["conflitos"]), 2)
+        self.assertFalse(Bloqueio.objects.exists())
+        self.assertEqual(Reserva.objects.filter(status=Reserva.CONFIRMADA).count(), 2)
+
+    def test_checkbox_sem_token_nao_cancela(self):
+        self.reservar()
+        self.client.force_login(self.admin)
+        self.client.post(reverse("reservas:bloqueios"), self.dados_formulario(cancelar_conflitantes="sim"))
+        self.assertFalse(Bloqueio.objects.exists())
+        self.assertEqual(Reserva.objects.get().status, Reserva.CONFIRMADA)
+
+    def test_motivo_e_nome_sao_escapados(self):
+        self.cadastrar(motivo='<script>alert("x")</script>')
+        self.client.force_login(self.admin)
+        resposta = self.client.get(reverse("reservas:bloqueios"))
+        self.assertContains(resposta, "&lt;script&gt;")
+        self.assertNotContains(resposta, '<script>alert("x")</script>')
+
+    def test_remover_nao_reconfirma_reserva_cancelada(self):
+        reserva = self.reservar()
+        bloqueio = self.cadastrar(cancelar_conflitantes=True, reservas_confirmadas=versoes_das_reservas([reserva]))
+        remover_bloqueio(bloqueio, self.admin)
+        reserva.refresh_from_db()
+        self.assertEqual(reserva.status, Reserva.CANCELADA)
+        nova = criar_reserva(self.usuario, self.quadra, self.data, time(10))
+        self.assertNotEqual(nova.pk, reserva.pk)
+
+    def test_navegacao_administrativa_nao_e_exibida_ao_usuario(self):
+        url = reverse("reservas:bloqueios")
+        self.client.force_login(self.usuario)
+        self.assertNotContains(self.client.get(reverse("quadras:lista")), url)
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(reverse("quadras:lista")), url)
+
+    def test_remover_inexistente_retorna_404(self):
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.post(reverse("reservas:excluir_bloqueio", args=[99999])).status_code, 404)
