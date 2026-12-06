@@ -134,12 +134,12 @@ O Sistema de Reserva de Quadras centraliza a consulta de quadras esportivas e o 
 **Como** administrador, **eu quero** consultar e gerenciar as reservas cadastradas **para** acompanhar e controlar a ocupação das quadras.
 
 **Critérios de aceitação:**
-- O administrador consulta reservas de diferentes usuários.
-- A listagem apresenta usuário, quadra, data, horário e status.
-- A listagem permite filtros por data, quadra e status.
-- O administrador pode alterar o status de uma reserva conforme as regras do sistema.
-- As operações verificam as permissões administrativas.
-- As alterações preservam a consistência dos dados e a disponibilidade das quadras.
+- [x] O administrador consulta reservas de diferentes usuários.
+- [x] A listagem apresenta usuário, quadra, data, horário e status.
+- [x] A listagem permite filtros por data, quadra e status.
+- [x] O administrador pode alterar o status de uma reserva conforme as regras do sistema.
+- [x] As operações verificam as permissões administrativas.
+- [x] As alterações preservam a consistência dos dados e a disponibilidade das quadras.
 
 ### H13 — Bloquear horário (Importante)
 **Como** administrador, **eu quero** bloquear períodos de uma quadra **para** impedir novas reservas durante manutenção ou eventos.
