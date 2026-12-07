@@ -5,7 +5,6 @@ from django import forms
 from django.utils import timezone
 
 from quadras.models import Quadra
-
 from .models import Bloqueio, Reserva
 
 
