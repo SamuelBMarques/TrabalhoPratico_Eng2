@@ -36,14 +36,22 @@ class Reserva(models.Model):
     def __str__(self):
         return f"{self.quadra} em {self.data:%d/%m/%Y} das {self.hora_inicio:%H:%M} às {self.hora_fim:%H:%M}"
 
+    """diz se o periodo reservado ja comecou ou ja passou"""
+    @property
+    def ja_comecou(self):
+        # junta data e hora da reserva pra comparar com agora
+        inicio = timezone.make_aware(datetime.datetime.combine(self.data, self.hora_inicio))
+        return inicio <= timezone.localtime()
+
     """diz se a tela deve mostrar o botao de cancelar, so pra confirmada que ainda nao comecou"""
     @property
     def pode_cancelar(self):
-        if self.status != self.CONFIRMADA:
-            return False
-        # junta data e hora da reserva pra comparar com agora
-        inicio = timezone.make_aware(datetime.datetime.combine(self.data, self.hora_inicio))
-        return inicio > timezone.localtime()
+        return self.status == self.CONFIRMADA and not self.ja_comecou
+
+    """diz se a tela administrativa deve oferecer a reconfirmacao, so pra cancelada que ainda nao comecou"""
+    @property
+    def pode_confirmar(self):
+        return self.status == self.CANCELADA and not self.ja_comecou
 
 
 class Notificacao(models.Model):

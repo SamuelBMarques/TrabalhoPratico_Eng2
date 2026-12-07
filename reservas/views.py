@@ -1,8 +1,11 @@
 """views relacionadas a consulta de horarios, a criacao e ao cancelamento de reservas."""
+from urllib.parse import urlencode
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.signing import BadSignature, Signer
+from django.http import QueryDict
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -12,14 +15,24 @@ from django.views.decorators.http import require_POST, require_http_methods
 from quadras.models import Quadra
 from quadras.views import exigir_administrador
 
-from .forms import AlterarReservaForm, BloqueioForm, ConsultaHorariosForm, FiltroHistoricoForm, ReservaForm
+from .forms import (
+    AlterarReservaForm,
+    AlterarStatusReservaForm,
+    BloqueioForm,
+    ConsultaHorariosForm,
+    FiltroHistoricoForm,
+    FiltroReservasForm,
+    ReservaForm,
+)
 from .models import Bloqueio, Notificacao, Reserva
 from .services import (
     alterar_reserva,
+    alterar_status_reserva,
     cancelar_reserva,
     criar_reserva,
     listar_horarios_disponiveis,
     listar_reservas_do_usuario,
+    listar_reservas_para_administracao,
     listar_historico_do_usuario,
     listar_notificacoes_do_usuario,
     marcar_notificacao_como_lida,
@@ -29,6 +42,9 @@ from .services import (
     remover_bloqueio,
     versoes_das_reservas,
 )
+
+# campos que a tela administrativa carrega entre a consulta e as acoes
+FILTROS_RESERVAS = ("data", "quadra", "status")
 
 
 @require_http_methods(["GET", "POST"])
@@ -151,6 +167,59 @@ def minhas(request):
 
 
 @login_required
+def gerenciar(request):
+    """lista as reservas de todos os usuarios para o administrador, com os filtros aplicados."""
+    bloqueio = exigir_administrador(request)
+    if bloqueio:
+        return bloqueio
+
+    filtros = FiltroReservasForm(request.GET)
+    return render(request, "reservas/minhas.html", {
+        "reservas": listar_reservas_para_administracao(**filtros.filtros()),
+        "hoje": timezone.localdate(),
+        "gerenciando": True,
+        "filtros": filtros,
+        # os filtros viajam junto com as acoes para a tela voltar com a mesma consulta
+        "filtros_aplicados": request.GET.urlencode(),
+    })
+
+
+@login_required
+@require_POST
+def alterar_status(request, pk):
+    """aplica o novo status pedido pelo administrador e volta para a consulta filtrada."""
+    bloqueio = exigir_administrador(request)
+    if bloqueio:
+        return bloqueio
+
+    reserva = get_object_or_404(Reserva.objects.select_related("quadra", "usuario"), pk=pk)
+    form = AlterarStatusReservaForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, form.errors["status"][0])
+    else:
+        try:
+            alterar_status_reserva(reserva, request.user, form.cleaned_data["status"])
+        except ValidationError as erro:
+            messages.error(request, erro.messages[0])
+        else:
+            messages.success(
+                request,
+                f"Reserva de {reserva.usuario.nome} ({reserva.quadra.nome}, {reserva.data:%d/%m/%Y}, "
+                f"às {reserva.hora_inicio:%H:%M}) agora está {reserva.get_status_display().lower()}.",
+            )
+
+    return redirect(url_da_consulta(request.POST.get("filtros_aplicados", "")))
+
+
+def url_da_consulta(filtros_aplicados: str) -> str:
+    """monta a URL da consulta administrativa preservando so os filtros conhecidos."""
+    enviados = QueryDict(filtros_aplicados)
+    filtros = {campo: enviados[campo] for campo in FILTROS_RESERVAS if enviados.get(campo)}
+    url = reverse("reservas:gerenciar")
+    return f"{url}?{urlencode(filtros)}" if filtros else url
+
+
+@login_required
 @require_http_methods(["GET"])
 def historico(request):
     form = FiltroHistoricoForm(request.GET, usuario=request.user)
@@ -166,9 +235,11 @@ def editar(request, pk):
     reserva = get_object_or_404(Reserva.objects.select_related("quadra"), pk=pk)
     if reserva.usuario_id != request.user.pk and not request.user.is_staff:
         raise PermissionDenied
+    # o administrador mexendo na reserva de outra pessoa volta para a consulta administrativa
+    destino = "reservas:minhas" if reserva.usuario_id == request.user.pk else "reservas:gerenciar"
     if not reserva.pode_cancelar:
         messages.error(request, "Só é possível alterar reservas confirmadas que ainda não começaram.")
-        return redirect("reservas:minhas")
+        return redirect(destino)
 
     salvando = request.method == "POST"
     # Vincula o formulário ao período que o usuário viu antes de editar.
@@ -204,7 +275,7 @@ def editar(request, pk):
                 f"Reserva alterada: {reserva.quadra.nome}, {reserva.data:%d/%m/%Y}, "
                 f"das {reserva.hora_inicio:%H:%M} às {reserva.hora_fim:%H:%M}.",
             )
-            return redirect("reservas:minhas")
+            return redirect(destino)
 
     return render(request, "reservas/editar.html", {
         "reserva": reserva, "consulta": consulta, "form": form, "data": data, "horarios": horarios,

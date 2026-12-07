@@ -119,6 +119,24 @@ def criar_reserva(usuario, quadra: Quadra, data: datetime.date, inicio: datetime
         raise erro from None
 
 
+def listar_reservas_para_administracao(
+    *,
+    data: datetime.date | None = None,
+    quadra: Quadra | None = None,
+    status: str | None = None,
+) -> QuerySet[Reserva]:
+    """Reservas de todos os usuarios, com os filtros de data, quadra e status combinaveis."""
+    # usuario e quadra ja vem juntos para a tela nao fazer uma consulta por reserva
+    reservas = Reserva.objects.select_related("quadra", "usuario").order_by("-data", "-hora_inicio")
+    if data is not None:
+        reservas = reservas.filter(data=data)
+    if quadra is not None:
+        reservas = reservas.filter(quadra=quadra)
+    if status:
+        reservas = reservas.filter(status=status)
+    return reservas
+
+
 def listar_reservas_do_usuario(usuario) -> QuerySet[Reserva]:
     """retorna as reservas da propria conta, da mais recente para a mais antiga, com o status atual."""
     # a quadra ja vem junto para a tela nao fazer uma consulta por reserva
@@ -225,6 +243,52 @@ def cancelar_reserva(reserva: Reserva, usuario, agora: datetime.datetime | None 
         registrar_notificacao(reserva, Notificacao.CANCELAMENTO)
     reserva.status = Reserva.CANCELADA
     return reserva
+
+
+def confirmar_reserva(reserva: Reserva, usuario, agora: datetime.datetime | None = None) -> Reserva:
+    """Reconfirma uma reserva cancelada, desde que o horário continue livre."""
+    if not usuario.is_staff:
+        raise PermissionDenied
+
+    if reserva.status == Reserva.CONFIRMADA:
+        raise ValidationError("Essa reserva já está confirmada.")
+
+    agora = agora or timezone.localtime()
+    indisponivel = "O horário dessa reserva não está mais disponível. Não é possível confirmá-la de novo."
+
+    # a própria reserva fica de fora da busca para o período dela não contar como ocupado
+    horarios = listar_horarios_disponiveis(reserva.quadra, reserva.data, agora, ignorar_reserva_id=reserva.pk)
+    if Horario(reserva.hora_inicio, reserva.hora_fim) not in horarios:
+        raise ValidationError(indisponivel)
+
+    try:
+        with transaction.atomic():
+            atualizadas = Reserva.objects.filter(pk=reserva.pk, status=Reserva.CANCELADA).update(status=Reserva.CONFIRMADA)
+    except IntegrityError:
+        # outra pessoa reservou o mesmo horário entre a verificação e o registro
+        raise ValidationError(indisponivel) from None
+
+    if not atualizadas:
+        raise ValidationError("A reserva mudou desde a consulta. Atualize os dados e tente novamente.")
+
+    reserva.status = Reserva.CONFIRMADA
+    return reserva
+
+
+def alterar_status_reserva(reserva: Reserva, usuario, status: str, agora: datetime.datetime | None = None) -> Reserva:
+    """Aplica o status pedido pelo administrador reusando as regras de cada operação."""
+    if not usuario.is_staff:
+        raise PermissionDenied
+
+    rotulos = dict(Reserva.STATUS)
+    if status not in rotulos:
+        raise ValidationError("Informe um status válido.")
+    if status == reserva.status:
+        raise ValidationError(f"Essa reserva já está {rotulos[status].lower()}.")
+
+    if status == Reserva.CANCELADA:
+        return cancelar_reserva(reserva, usuario, agora)
+    return confirmar_reserva(reserva, usuario, agora)
 
 
 def registrar_notificacao(reserva: Reserva, tipo: str) -> Notificacao:
