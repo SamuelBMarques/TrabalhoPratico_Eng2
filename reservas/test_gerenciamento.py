@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from quadras.services import cadastrar_quadra
 
-from .models import Reserva
+from .models import Notificacao, Reserva
 from .services import (
     Horario,
     alterar_status_reserva,
@@ -168,6 +168,23 @@ class AlteracaoStatusTests(GerenciamentoReservasTestCase):
 
         self.assertEqual(self.status_no_banco(self.cancelada), Reserva.CONFIRMADA)
         self.assertNotIn(Horario(time(14), time(15)), listar_horarios_disponiveis(self.central, QUARTA))
+
+    def test_reconfirmacao_avisa_o_dono_da_reserva(self):
+        alterar_status_reserva(self.cancelada, self.admin, Reserva.CONFIRMADA)
+
+        aviso = Notificacao.objects.get(reserva=self.cancelada, tipo=Notificacao.CONFIRMACAO)
+        self.assertEqual(aviso.usuario, self.outro)
+        self.assertIn("confirmada", aviso.mensagem)
+
+    def test_reconfirmacao_recusada_nao_deixa_aviso(self):
+        Reserva.objects.create(
+            usuario=self.aluno, quadra=self.central, data=QUARTA, hora_inicio=time(14), hora_fim=time(15),
+        )
+
+        with self.assertRaises(ValidationError):
+            alterar_status_reserva(self.cancelada, self.admin, Reserva.CONFIRMADA)
+
+        self.assertFalse(Notificacao.objects.filter(reserva=self.cancelada).exists())
 
     def test_nao_reconfirma_quando_outra_reserva_ja_ocupou_o_horario(self):
         Reserva.objects.create(
