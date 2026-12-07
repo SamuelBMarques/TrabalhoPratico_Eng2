@@ -6,7 +6,29 @@ from django.utils import timezone
 
 from quadras.models import Quadra
 
-from .models import Reserva
+from .models import Bloqueio, Reserva
+
+
+class BloqueioForm(forms.ModelForm):
+    class Meta:
+        model = Bloqueio
+        fields = ["quadra", "data", "hora_inicio", "hora_fim", "motivo"]
+        labels = {"quadra": "Quadra", "data": "Data", "hora_inicio": "Início", "hora_fim": "Fim", "motivo": "Motivo (opcional)"}
+        widgets = {
+            "data": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+            "hora_inicio": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
+            "hora_fim": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
+        }
+
+
+class FiltroHistoricoForm(forms.Form):
+    data = forms.DateField(required=False, label="Data", widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
+    quadra = forms.ModelChoiceField(queryset=Quadra.objects.none(), required=False, empty_label="Todas as quadras")
+    status = forms.ChoiceField(required=False, choices=[("", "Todos os status"), ("concluida", "Concluída"), (Reserva.CANCELADA, "Cancelada")])
+
+    def __init__(self, *args, usuario, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["quadra"].queryset = Quadra.objects.filter(reservas__usuario=usuario).distinct().order_by("nome")
 
 
 class ConsultaHorariosForm(forms.Form):

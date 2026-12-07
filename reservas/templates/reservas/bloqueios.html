@@ -1,0 +1,80 @@
+{% load static %}
+<!doctype html>
+<html lang="pt-br">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Gerenciar bloqueios | Reserva de Quadras</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap">
+    <link rel="stylesheet" href="{% static 'quadras/cadastro.css' %}">
+    <link rel="stylesheet" href="{% static 'quadras/lista.css' %}">
+    <link rel="stylesheet" href="{% static 'reservas/minhas.css' %}">
+</head>
+<body>
+    <header class="topo" style="--foto: url('{% static 'quadras/img/quadra-futsal.webp' %}')">
+        <div class="topo-conteudo">
+            <a class="voltar" href="{% url 'quadras:gerenciar' %}">← Gerenciar quadras</a>
+            <h1>Gerenciar bloqueios</h1>
+            <p class="topo-texto">Reserve períodos para manutenção e eventos.</p>
+        </div>
+    </header>
+    <main class="catalogo">
+        {% for message in messages %}
+            <div class="aviso aviso-sucesso" role="status"><p>{{ message }}</p></div>
+        {% endfor %}
+        <section aria-labelledby="novo-bloqueio">
+            <h2 id="novo-bloqueio">Novo bloqueio</h2>
+            <form method="post" novalidate>
+                {% csrf_token %}
+                {% if form.non_field_errors %}<div class="aviso aviso-erro" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+                <div class="filtros-historico">
+                    {% for campo in form %}
+                        <p>{{ campo.label_tag }} {{ campo }} {% for erro in campo.errors %}<span role="alert">{{ erro }}</span>{% endfor %}</p>
+                    {% endfor %}
+                </div>
+                {% if conflitos %}
+                    <div class="aviso aviso-erro" role="alert">
+                        <h3>Reservas conflitantes</h3>
+                        <p>O bloqueio ainda não foi salvo. Confira as reservas que serão canceladas:</p>
+                        <ul>
+                            {% for reserva in conflitos %}
+                                <li>#{{ reserva.pk }} — {{ reserva.usuario.nome }} — {{ reserva.quadra.nome }} — {{ reserva.data|date:"d/m/Y" }}, {{ reserva.hora_inicio|time:"H:i" }} às {{ reserva.hora_fim|time:"H:i" }}</li>
+                            {% endfor %}
+                        </ul>
+                        <input type="hidden" name="confirmacao" value="{{ confirmacao }}">
+                        <label><input type="checkbox" name="cancelar_conflitantes" value="sim" required> Confirmo o cancelamento das reservas acima e o envio de notificações aos titulares.</label>
+                    </div>
+                    <button type="submit" class="botao-perigo">Cancelar reservas e cadastrar bloqueio</button>
+                    <a class="botao-secundario" href="{% url 'reservas:bloqueios' %}">Desistir</a>
+                {% else %}
+                    <button type="submit" class="botao-secundario">Cadastrar bloqueio</button>
+                {% endif %}
+            </form>
+        </section>
+        <section aria-labelledby="bloqueios-cadastrados">
+            <h2 id="bloqueios-cadastrados">Bloqueios cadastrados</h2>
+            {% if bloqueios %}
+                <ul class="lista-reservas">
+                    {% for bloqueio in bloqueios %}
+                        <li class="reserva">
+                            <div class="reserva-dados">
+                                <h3>{{ bloqueio.quadra.nome }}</h3>
+                                <p>{{ bloqueio.data|date:"d/m/Y" }} · {{ bloqueio.hora_inicio|time:"H:i" }} às {{ bloqueio.hora_fim|time:"H:i" }}</p>
+                                <p>{{ bloqueio.motivo|default:"Sem motivo informado" }}</p>
+                            </div>
+                            <form method="post" action="{% url 'reservas:excluir_bloqueio' bloqueio.pk %}">
+                                {% csrf_token %}
+                                <button type="submit" class="botao-perigo" aria-label="Remover bloqueio #{{ bloqueio.pk }}">Remover</button>
+                            </form>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <div class="vazio"><h3>Nenhum bloqueio cadastrado</h3><p>Os períodos bloqueados serão apresentados aqui.</p></div>
+            {% endif %}
+        </section>
+    </main>
+</body>
+</html>
