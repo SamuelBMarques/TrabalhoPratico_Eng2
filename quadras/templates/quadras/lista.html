@@ -22,6 +22,18 @@
 
     <main class="catalogo">
         {% if request.user.is_authenticated %}
+            <form class="sessao" method="post" action="{% url 'usuarios:logout' %}">
+                {% csrf_token %}
+                <span>Olá, {{ user.get_short_name }}</span>
+                <button type="submit" class="link-sair">Sair</button>
+            </form>
+        {% else %}
+            <nav class="acoes-gerenciamento" aria-label="Entrar no sistema">
+                <a class="botao-secundario" href="{% url 'usuarios:login' %}">Entrar</a>
+                <a href="{% url 'usuarios:cadastro' %}">Criar conta</a>
+            </nav>
+        {% endif %}
+        {% if request.user.is_authenticated %}
             <nav class="acoes-gerenciamento" aria-label="Minha conta">
                 <a class="botao-secundario" href="{% url 'reservas:notificacoes' %}">Notificações</a>
                 <a class="botao-secundario" href="{% url 'reservas:minhas' %}">Minhas reservas</a>
