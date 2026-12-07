@@ -126,3 +126,23 @@
     margin: 0;
     color: var(--tinta-suave);
 }
+
+/* nome de quem esta logado e o botao de sair no topo da lista */
+.sessao {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 20px;
+    font-weight: 500;
+}
+
+.link-sair {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--roxo);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
