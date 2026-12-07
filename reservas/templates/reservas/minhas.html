@@ -28,13 +28,16 @@
     </header>
 
     <main class="catalogo">
-        <p><a class="botao-secundario" href="{% url 'reservas:notificacoes' %}">Notificações</a></p>
-        <p><a class="botao-secundario" href="{% url 'reservas:historico' %}">Histórico de reservas</a></p>
         <form class="sessao" method="post" action="{% url 'usuarios:logout' %}">
             {% csrf_token %}
             <span>Olá, {{ user.get_short_name }}</span>
             <button type="submit" class="link-sair">Sair</button>
         </form>
+
+        <nav class="acoes-gerenciamento" aria-label="Minha conta">
+            <a class="botao-secundario" href="{% url 'reservas:notificacoes' %}">Notificações</a>
+            <a class="botao-secundario" href="{% url 'reservas:historico' %}">Histórico de reservas</a>
+        </nav>
 
         {% if user.is_staff %}
             <nav class="acoes-gerenciamento" aria-label="Gerenciamento de reservas">

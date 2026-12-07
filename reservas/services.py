@@ -264,12 +264,12 @@ def confirmar_reserva(reserva: Reserva, usuario, agora: datetime.datetime | None
     try:
         with transaction.atomic():
             atualizadas = Reserva.objects.filter(pk=reserva.pk, status=Reserva.CANCELADA).update(status=Reserva.CONFIRMADA)
+            if not atualizadas:
+                raise ValidationError("A reserva mudou desde a consulta. Atualize os dados e tente novamente.")
+            registrar_notificacao(reserva, Notificacao.CONFIRMACAO)
     except IntegrityError:
         # outra pessoa reservou o mesmo horário entre a verificação e o registro
         raise ValidationError(indisponivel) from None
-
-    if not atualizadas:
-        raise ValidationError("A reserva mudou desde a consulta. Atualize os dados e tente novamente.")
 
     reserva.status = Reserva.CONFIRMADA
     return reserva
